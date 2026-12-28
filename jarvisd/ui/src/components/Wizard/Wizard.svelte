@@ -5,7 +5,7 @@
   import { api, icon, toast } from "#helpers/core.js";
   import { connDefs, NET_NAMES } from "#state/connections.js";
   import { S, reload, speaker } from "#state/panelState.js";
-  import { plCatalog, plInstalled, plInstall, plLoad, plOfficial, plRepo } from "#state/plugins.js";
+  import { plCatalog, plInstalled, plLoad } from "#state/plugins.js";
   import { closeWizard } from "#state/wizard.js";
   import styles from "./Wizard.module.css";
 
@@ -30,7 +30,6 @@
   let hwError = $state("");
   let netBusy = $state(false);
   let netResults = $state.raw(null);
-  let vpnBusy = $state(false);
   let finishing = $state(false);
   let spotlight = $state.raw(null);
   let rev = $state(0);
@@ -38,12 +37,6 @@
 
   let snap = $derived($speaker || S);
   let isReopen = $derived(Boolean(snap?.settings?.onboarded));
-  let vpnPlugin = $derived.by(() => {
-    void rev;
-    return plInstalled("vpn");
-  });
-  let vpnState = $derived(snap?.vless || {});
-  let subs = $derived(snap?.vpn_subscriptions || []);
 
   let voiceServices = $derived.by(() => {
     void snap;
@@ -54,7 +47,6 @@
 
   const stepMeta = [
     { short: "Колонка", title: "Колонка и микрофоны", targets: ["#nav .open-preferences", ".phone-dock a[href='/speaker']"], route: () => "/" },
-    { short: "Сеть", title: "VPN по желанию", targets: ["#vless", "#wg-file", ".vpn-choices", "#plugin-enabled", ".cat-search input"], route: () => vpnPlugin?.enabled ? "/plugins/vpn" : "/plugins" },
     { short: "Голос", title: "Подключите ассистента", targets: ["#cg-in", ".cn-body input", "#svc-chatgpt", "#svc-gemini", "#conns button"], route: () => "/connections" },
     { short: "Проверка", title: "Проверьте связь", targets: ["#conn-net"], route: () => "/connections" },
     { short: "Активация", title: "Отклик на имя", targets: ["#speaker-wake_reply_enabled", "#wake-reply-sound"], route: () => "/speaker#wake" },
@@ -74,7 +66,7 @@
   let navSeq = 0;
   let baseline = $state({ voiceCount: 0, city: "", tz: "", netOk: false });
   let needsReturn = $derived(page.url.pathname + page.url.hash !== stepMeta[step].route()
-    && !(step === 2 && page.url.pathname.startsWith("/connections/")));
+    && !(step === 1 && page.url.pathname.startsWith("/connections/")));
 
   function clearSettleTimers() {
     for (const timer of settleTimers) clearTimeout(timer);
@@ -113,17 +105,6 @@
 
   $effect(() => {
     if (collapsed || navigatingByWizard || !lastRequest) return;
-    if (step === 1 && vpnPlugin?.enabled && page.url.pathname === "/plugins") {
-      focusTarget = true;
-      focusAttempts = 0;
-      void navigateIfNeeded("/plugins/vpn").then(() => {
-        scheduleSettleRefreshes();
-      });
-    }
-  });
-
-  $effect(() => {
-    if (collapsed || navigatingByWizard || !lastRequest) return;
     const path = page.url.pathname;
     const hash = page.url.hash;
     const voiceCount = connectedVoices.length;
@@ -132,27 +113,25 @@
     const tz = snap?.settings?.timezone || "";
     if (step === 0 && path === "/speaker") {
       void openStep(1);
-    } else if (step === 1 && path === "/connections") {
+    } else if (step === 1 && voiceCount > baseline.voiceCount) {
       void openStep(2);
-    } else if (step === 2 && voiceCount > baseline.voiceCount) {
+    } else if (step === 2 && ((netOk && !baseline.netOk) || (path === "/speaker" && hash === "#wake"))) {
       void openStep(3);
-    } else if (step === 3 && ((netOk && !baseline.netOk) || (path === "/speaker" && hash === "#wake"))) {
+    } else if (step === 3 && path === "/speaker" && hash === "#system") {
       void openStep(4);
-    } else if (step === 4 && path === "/speaker" && hash === "#system") {
+    } else if (step === 4 && city && city !== baseline.city) {
       void openStep(5);
-    } else if (step === 5 && city && city !== baseline.city) {
+    } else if (step === 5 && tz && tz !== baseline.tz) {
       void openStep(6);
-    } else if (step === 6 && tz && tz !== baseline.tz) {
+    } else if (step === 6 && path === "/") {
       void openStep(7);
-    } else if (step === 7 && path === "/") {
-      void openStep(8);
     }
   });
 
   // Let the first screen and navigation settle before loading optional modules.
   let loadedPlugins = false;
   $effect(() => {
-    if (collapsed || navigatingByWizard || loadedPlugins || (step !== 1 && step !== 7)) return;
+    if (collapsed || navigatingByWizard || loadedPlugins || (step !== 1 && step !== 6)) return;
     loadedPlugins = true;
     void plLoad().finally(() => { rev += 1; });
     void plCatalog(false).finally(() => { rev += 1; });
@@ -307,25 +286,6 @@
     }
   }
 
-  async function installVpnPlugin() {
-    if (vpnBusy) return;
-    vpnBusy = true;
-    try {
-      const cat = plOfficial("vpn");
-      await plInstall(cat?.repo || plRepo(), "vpn", async () => {
-        await reload();
-        await plLoad();
-        rev += 1;
-      });
-      rev += 1;
-      if (plInstalled("vpn")?.enabled) {
-        await navigateIfNeeded("/plugins/vpn");
-      }
-    } finally {
-      vpnBusy = false;
-    }
-  }
-
   async function finishTour(skipped = false) {
     if (finishing) return;
     finishing = true;
@@ -366,18 +326,6 @@
     return hw.alice_running === false ? "AliceBridge · Алиса остановлена" : "AliceBridge · штатная Алиса активна";
   });
 
-  let vpnSummary = $derived.by(() => {
-    if (vpnState?.error) return { cls: "kvBad", text: `Ошибка: ${vpnState.error}` };
-    if (vpnState?.set) {
-      const ok = vpnState.handshake || vpnState.tcp_tunnel_health?.status === "traffic_ok";
-      return {
-        cls: ok ? "kvOk" : "",
-        text: ok ? `Подключён (${vpnState.name || vpnState.host || "VPN"})` : `Задан (${vpnState.name || vpnState.host || "проверка"})`,
-      };
-    }
-    if (subs.length) return { cls: "", text: `Подписок: ${subs.length}` };
-    return { cls: "", text: "Не используется (прямое соединение)" };
-  });
 </script>
 
 <div class={styles.wizRoot} data-wizard-tour={collapsed ? "collapsed" : "open"}>
@@ -476,34 +424,6 @@
           </div>
         {:else if step === 1}
           <p class={styles.desc}>
-            {vpnPlugin?.enabled ? "Вставьте ссылку или выберите конфигурацию. Сохраните её, отметьте нужные сервисы и нажмите «Проверить связь»." : "Введите VPN в поиске каталога. Откройте плагин и нажмите «Установить». Если сервисы уже работают, переходите дальше."}
-          </p>
-          <div class={styles.warnBox}>
-            {@html icon("shield")}
-            <span>Если VPN уже настроен на роутере (или вы не в РФ/РБ), включать VPN в Джарвисе не нужно — можно пропустить этот шаг.</span>
-          </div>
-          <div class={styles.panel}>
-            <div class={styles.kvRow}>
-              <span class={styles.kvKey}>Протоколы</span>
-              <span class={styles.kvVal}>WireGuard, VLESS, SOCKS5, HTTP(S)</span>
-            </div>
-            <div class={styles.kvRow}>
-              <span class={styles.kvKey}>Статус</span>
-              <span class={[styles.kvVal, vpnSummary.cls]}>{vpnSummary.text}</span>
-            </div>
-          </div>
-          <div class={styles.inlineActions}>
-            {#if vpnPlugin?.enabled}
-              <button type="button" class="btn sm" onclick={() => void navigateIfNeeded("/plugins/vpn")}>Настроить VPN</button>
-            {:else}
-              <button type="button" class="btn sm" disabled={vpnBusy} onclick={() => void installVpnPlugin()}>
-                {vpnBusy ? "Ставлю плагин…" : "Установить плагин VPN"}
-              </button>
-              <button type="button" class="btn sm ghost" onclick={() => void navigateIfNeeded("/plugins")}>Каталог плагинов</button>
-            {/if}
-          </div>
-        {:else if step === 2}
-          <p class={styles.desc}>
             Нажмите «Подключить» рядом с нужным сервисом. Для ChatGPT добавьте аккаунт и подтвердите вход. Для Gemini вставьте ключ и нажмите «Сохранить».
           </p>
           <div class={styles.chips}>
@@ -535,9 +455,9 @@
             </button>
             <button type="button" class="btn sm ghost" onclick={() => void navigateIfNeeded("/connections")}>Открыть «Голос и ИИ»</button>
           </div>
-        {:else if step === 3}
+        {:else if step === 2}
           <p class={styles.desc}>Нажмите «Проверить» под списком сервисов. Дождитесь ответа. Если видите ошибку, вернитесь к подключению и проверьте ключ и маршрут VPN.</p>
-        {:else if step === 4}
+        {:else if step === 3}
           <p class={styles.desc}>
             Включите «Быстрый отклик». Ниже выберите голос или системный звук. Назовите ассистента по имени и дождитесь отклика.
           </p>
@@ -556,11 +476,11 @@
             <button type="button" class="btn sm" onclick={() => void navigateIfNeeded("/speaker#system")}>Город и язык</button>
             <button type="button" class="btn sm" onclick={() => void navigateIfNeeded("/speaker#alice")}>Режим Алисы</button>
           </div>
-        {:else if step === 5}
+        {:else if step === 4}
           <p class={styles.desc}>Введите название города и нажмите вне поля. Дождитесь подтверждения сохранения. Город нужен для местных прогнозов.</p>
-        {:else if step === 6}
+        {:else if step === 5}
           <p class={styles.desc}>Откройте список и выберите свой часовой пояс. Проверьте время на колонке, чтобы будильники срабатывали вовремя.</p>
-        {:else if step === 7}
+        {:else if step === 6}
           <p class={styles.desc}>
             Введите название плагина, например «Погода». Откройте карточку, проверьте разрешения и нажмите «Установить». Настройки появятся в разделе «Плагины».
           </p>
@@ -592,10 +512,6 @@
               <span class={[styles.kvVal, connectedVoices.length ? styles.kvOk : styles.kvWarn]}>
                 {connectedVoices.length ? connectedVoices.map((v) => v.name).join(", ") : "Пока не подключено"}
               </span>
-            </div>
-            <div class={styles.kvRow}>
-              <span class={styles.kvKey}>VPN</span>
-              <span class={[styles.kvVal, vpnSummary.cls]}>{vpnSummary.text}</span>
             </div>
             <div class={styles.kvRow}>
               <span class={styles.kvKey}>Плагины</span>

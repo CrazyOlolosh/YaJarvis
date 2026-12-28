@@ -49,8 +49,6 @@ fn patch_settings(s: &mut Settings, v: &Value) -> Result<(), std::io::Error> {
         "wake_reply_sound",
         "voice_error_alice",
         "wake_check",
-        "vpn",
-        "vpn_auto_switch",
         "wake_sensitivity",
         "mic_boost_db",
         "mic_gain_db",
@@ -136,7 +134,7 @@ fn patch_settings(s: &mut Settings, v: &Value) -> Result<(), std::io::Error> {
                 }
                 out[k][id] = value.clone();
             }
-        } else if ["vpn", "home_use"].contains(&k.as_str()) {
+        } else if k == "home_use" {
             let map = v
                 .as_object()
                 .ok_or_else(|| invalid("Ожидался объект переключателей"))?;
@@ -147,8 +145,7 @@ fn patch_settings(s: &mut Settings, v: &Value) -> Result<(), std::io::Error> {
                 if !on.is_boolean() {
                     return Err(invalid("Переключатель должен быть true/false"));
                 }
-                if k == "home_use"
-                    && ![
+                if ![
                         "yandex",
                         "alice",
                         "yandexmusic",
@@ -159,12 +156,6 @@ fn patch_settings(s: &mut Settings, v: &Value) -> Result<(), std::io::Error> {
                     .contains(&name.as_str())
                 {
                     return Err(invalid("Неизвестный способ управления домом"));
-                }
-                if k == "vpn"
-                    && !super::state::NET_SERVICES.iter().any(|n| n.0 == name)
-                    && !name.strip_prefix("plugin:").is_some_and(crate::plugins::valid_id)
-                {
-                    return Err(invalid("Неизвестное сетевое подключение"));
                 }
                 out[k][name] = on.clone();
             }
@@ -734,10 +725,9 @@ mod tests {
         s.home_via = "alice".into();
         s.password_hash = "secret".into();
         s.train_limit_mb = 100;
-        s.vpn.insert("chatgpt".into(), true);
         patch_settings(
             &mut s,
-            &json!({"vpn":{"youtube":true},"volume":300,"music_volume":5,"alice_duck":false,"alice_duck_db":99,"radio":false,"wake_reply_enabled":false,"train_voice_review":true}),
+            &json!({"volume":300,"music_volume":5,"alice_duck":false,"alice_duck_db":99,"radio":false,"wake_reply_enabled":false,"train_voice_review":true}),
         )
         .unwrap();
         assert_eq!(s.password_hash, "secret");
@@ -750,7 +740,6 @@ mod tests {
         assert!(!s.wake_reply_enabled);
         assert!(s.train_voice_review);
         assert!(s.wake_enabled);
-        assert!(s.vpn["chatgpt"] && s.vpn["youtube"]);
         assert!(patch_settings(&mut s, &json!({"password_hash":"replace"})).is_err());
         patch_settings(&mut s, &json!({"gemini_voice_likes":[{"id":"en-us-advisor-1","name":" Advisor ","note":"x"},{"id":"en-us-advisor-1"}]})).unwrap();
         assert_eq!(s.gemini_voice_likes.len(), 1);

@@ -12,9 +12,7 @@ const CONN = { open: "", net: {}, tab: "svc" };
 let connectionView;
 const servicePlugin = (id) => S.providers?.[id]?.plugin || "home";
 
-export const NET_NAMES = { chatgpt: "ChatGPT", openai: "OpenAI", gemini: "Gemini", grok: "Grok", elevenlabs: "ElevenLabs", youtube: "YouTube", vpn: "VPN" };
-export const VPN_NAMES = [["chatgpt", "Подписка ChatGPT"], ["openai", "OpenAI"], ["gemini", "Google Gemini"], ["grok", "xAI Grok"],
-  ["elevenlabs", "ElevenLabs"], ["youtube", "YouTube"], ["smartlife", "Smart Life"], ["xiaomi", "Xiaomi Home"], ["gdrive", "Google Диск"], ["yandex", "Яндекс"], ["plugins", "Плагины"]];
+export const NET_NAMES = { chatgpt: "ChatGPT", openai: "OpenAI", gemini: "Gemini", grok: "Grok", elevenlabs: "ElevenLabs", youtube: "YouTube" };
 
 function homeProvider(id, mono, name, about, more) {
   const provider = S[id] || {};
@@ -29,7 +27,6 @@ function homeProvider(id, mono, name, about, more) {
 
 export function connDefs() {
   const keys = S.keys || {};
-  const vpn = S.vless || {};
   const chatgpt = S.chatgpt;
   const youtube = S.youtube || {};
   const ym = S.yandex_music || {};
@@ -75,7 +72,6 @@ export function connDefs() {
     homeProvider("xiaomi", "Mi", "Xiaomi Home", "Лампы, розетки, пылесосы и другие устройства из приложения Mi Home",
       "Джарвис управляет ими голосом: «включи лампу в спальне», «запусти пылесос»"),
     { id: "youtube", group: "media", plugin: "youtube", mono: "YT", name: "YouTube", about: "Музыка и видео голосом. Вход откроет ваши рекомендации, лайки, плейлисты и больше возможностей",
-      more: "Там, где YouTube заблокирован (Россия), включите «Через VPN»",
       on: Boolean(account.signed_in || youtube.set), wait: !account.signed_in && Boolean(account.code),
       state: account.signed_in ? (ytLabel || "вход выполнен") : youtube.set ? (ytLabel ? `${ytLabel} · куки` : "куки загружены") : account.code ? "ждёт код" : "не подключено" },
     { id: "yandex-music", group: "media", plugin: "yandex-music", mono: "ЯМ", name: "Яндекс Музыка",
@@ -87,10 +83,6 @@ export function connDefs() {
         : ymCount === 1
           ? (ymActiveName || ym.status || "вход сохранён")
           : "войдите в Яндекс" },
-    { id: "vpn", group: "system", plugin: "vpn", icon: "shield", name: "VPN для Джарвиса",
-      about: "Выберите способ подключения и сервисы Джарвиса. Алиса подключается напрямую.",
-      on: Boolean(vpn.set) && !vpn.error && (vpn.handshake === true || vpn.tcp_tunnel_health?.status === "traffic_ok"), bad: Boolean(vpn.error) || ["setup_failed", "setup_timeout"].includes(vpn.tcp_tunnel_health?.status), need: !vpn.set,
-      state: vpn.set ? (vpn.error ? "ошибка" : ["setup_failed", "setup_timeout"].includes(vpn.tcp_tunnel_health?.status) ? "последнее TCP-подключение не удалось" : vpn.handshake || vpn.tcp_tunnel_health?.status === "traffic_ok" ? vpn.name || vpn.host : "настроен, связь не подтверждена") : (S.vpn_subscriptions?.length ? `подписок: ${S.vpn_subscriptions.length}` : "не задан") },
   ];
 }
 
@@ -454,14 +446,6 @@ export async function serviceAction(t, root, redraw) {
     }
   }
 
-  if (t.matches("[data-vpn]")) {
-    const svc = t.dataset.vpn;
-    const isCheck = t.type === "checkbox";
-    const on = isCheck ? t.checked : t.value === "true";
-    try { await api("PUT", "/api/settings", { vpn: { [svc]: on } }); delete CONN.net[svc]; await redraw(); toast(`${VPN_NAMES.find(([id]) => id === svc)?.[1] || svc}: ${on ? "через VPN" : "напрямую"}`); }
-    catch (err) { if (isCheck) t.checked = !on; else t.value = String(!on); toast(err.message, true); }
-    return;
-  }
   if (t.id === "cg-auto") {
     const enabled = t.value === "true";
     try { await api("POST", "/api/chatgpt/accounts", {action:"auto", enabled}); await redraw(); }
@@ -657,12 +641,5 @@ export async function serviceAction(t, root, redraw) {
         await redraw();
       }, "Вышли из Яндекс Музыки");
     } return;
-    case "vless-save": {
-      const input = field("#vless");
-      const link = input.value.trim();
-      if (!link) return;
-      return saveInput(btn, input, () => api("PUT", "/api/vless", { link }), "Ссылка сохранена — проверьте связь");
-    }
-    case "vless-clear": if (confirm("Убрать VPN? Колонка пойдёт в интернет напрямую.")) act(btn, async () => { await api("PUT", "/api/vless", { link: "" }); await redraw(); }); return;
   }
 }

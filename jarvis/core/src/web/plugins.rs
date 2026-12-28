@@ -44,6 +44,8 @@ pub async fn catalog(State(app): State<App>, Query(q): Query<HashMap<String, Str
             (official, error)
         }
     };
+    // VPN в этой сборке не поддерживается ядром, поэтому в каталоге его нет.
+    let items: Vec<Value> = items.into_iter().filter(|item| item["id"] != "vpn").collect();
     Json(json!({"items": items, "error": err}))
 }
 
@@ -222,7 +224,6 @@ pub async fn remove(State(app): State<App>, Path(id): Path<String>) -> Response 
     match app.plugins.uninstall(&id).await {
         Ok(()) => {
             if id == "training" { app.engine.set_background_training(None); }
-            if id == "vpn" { app.proxy.refresh(&app.plugins).await; }
             app.updater.invalidate();
             ok()
         },

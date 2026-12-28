@@ -1,6 +1,5 @@
 <script>
   import { icon, tip } from "#helpers/core.js";
-  import VpnSwitch from "./VpnSwitch.svelte";
   import ChatGptAccount from "./ChatGptAccount.svelte";
   import YandexMusicAccount from "./YandexMusicAccount.svelte";
 
@@ -51,7 +50,6 @@
     <div class="row"><button type="button" class="btn primary" id="cg-in" onclick={action}>Добавить аккаунт</button></div>
   {/if}
   <p class="note">Повторный вход в тот же аккаунт обновляет его авторизацию. Переключение закрывает текущий разговор. Локальная память колонки общая; облачные сессии разделены по аккаунтам.</p>
-  <VpnSwitch {id} state={snapshot} {action} />
 {:else if id === "youtube"}
   {#if youtube.code}
     <div class="ycode">
@@ -92,7 +90,6 @@
     </section>
   {/if}
   {#if !youtube.code}
-    <VpnSwitch {id} state={snapshot} {action} />
   {/if}
 {:else if id === "yandex-music"}
   {#if ymAccounts.length > 0}
@@ -183,7 +180,6 @@
     <p class="note">Устройств не нашлось. Если они есть в {smartLife ? "Smart Life" : "Mi Home"} — нажмите «Обновить устройства».</p>
   {/if}
   <div class="row"><button type="button" class="btn" id={smartLife ? "sl-refresh" : "xm-refresh"} onclick={action}>Обновить устройства</button></div>
-  <VpnSwitch {id} state={snapshot} {action} />
 {:else if login.code}
   <div class="xm-qr">
     <img src={`/api/${id}/qr?t=${login.at || 0}`} alt={`QR-код для входа в ${smartLife ? "Smart Life" : "Xiaomi"}`} width="220" height="220">
@@ -215,7 +211,6 @@
     <div class="row"><button type="button" class="btn primary" id="xm-in" onclick={action}>Войти по QR-коду</button></div>
     <p class="note">Пароль колонка не видит: вы подтверждаете вход на телефоне. Устройства берутся из того же аккаунта, что и в Mi Home.</p>
   {/if}
-  <VpnSwitch {id} state={snapshot} {action} />
 {/if}
 
 {#snippet yandexSignIn(several = true)}

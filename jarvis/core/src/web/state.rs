@@ -44,106 +44,6 @@ fn key_tail(k: &str) -> String {
     if k.len() <= 8 { "…".into() } else { format!("…{}", k.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect::<String>()) }
 }
 
-/// Сетевые подключения и «через VPN» по умолчанию (как netServices в Go).
-pub const NET_SERVICES: &[(&str, &str, bool)] = &[
-    ("chatgpt", "Подписка ChatGPT", true),
-    ("openai", "OpenAI", true),
-    ("gemini", "Google Gemini", true),
-    ("grok", "xAI Grok", true),
-    ("elevenlabs", "ElevenLabs", true),
-    ("youtube", "YouTube", false),
-    ("xiaomi", "Xiaomi Home", false),
-    ("smartlife", "Smart Life", false),
-    ("gdrive", "Google Диск", false),
-    ("yandex", "Яндекс", false),
-    ("plugins", "Плагины", false),
-];
-
-pub fn use_vpn(s: &Settings, svc: &str) -> bool {
-    if let Some(v) = s.vpn.get(svc) {
-        return *v;
-    }
-    if svc == "yandex" {
-        return s.proxy_yandex;
-    }
-    if svc.starts_with("plugin:") {
-        return use_vpn(s, "plugins");
-    }
-    NET_SERVICES.iter().find(|n| n.0 == svc).is_none_or(|n| n.2)
-}
-
-/// Разбор ссылки vless:// / socks5:// / http:// / https:// — только для показа, без учётных данных.
-pub(crate) fn vless_view(link: &str) -> Value {
-    let trimmed = link.trim();
-    let mut v = json!({"set": !trimmed.is_empty(), "error": Value::Null});
-    if trimmed.lines().any(|s| s.trim().trim_start_matches('\u{feff}').eq_ignore_ascii_case("[Interface]")) {
-        return json!({"set":true,"name":"WireGuard","network":"udp","security":"WireGuard"});
-    }
-    let Some((scheme, rest)) = trimmed.split_once("://") else { return v };
-    let scheme = scheme.to_ascii_lowercase();
-    if !matches!(scheme.as_str(), "vless" | "socks5" | "socks5h" | "http" | "https") {
-        return v;
-    }
-    let (rest, name) = rest.split_once('#').unwrap_or((rest, ""));
-    let (addr, query) = rest.split_once('?').unwrap_or((rest, ""));
-    let authority = addr.split('/').next().unwrap_or(addr);
-    let (userinfo, hostport) = authority.rsplit_once('@').map_or(("", authority), |x| x);
-    let has_userinfo = !userinfo.is_empty();
-    let (host, port_str) = if let Some(after_open) = hostport.strip_prefix('[') {
-        if let Some((ip, rest_port)) = after_open.split_once(']') {
-            (ip, rest_port.strip_prefix(':').unwrap_or(""))
-        } else {
-            (hostport, "")
-        }
-    } else if let Some((h, p)) = hostport.rsplit_once(':') {
-        (h, p)
-    } else {
-        (hostport, "")
-    };
-    let q = |k: &str| {
-        query.split('&').filter_map(|kv| kv.split_once('=')).find(|(a, _)| *a == k).map(|(_, b)| pct(b)).unwrap_or_default()
-    };
-    let parse_port = |default_port: Option<u16>| {
-        if port_str.is_empty() && let Some(p) = default_port {
-            return Value::from(p);
-        }
-        port_str.parse::<u16>().map(Value::from).unwrap_or_else(|_| Value::from(port_str))
-    };
-    let (port_val, network, security, sni) = match scheme.as_str() {
-        "vless" => (parse_port(None), q("type"), q("security"), q("sni")),
-        "socks5" | "socks5h" => (
-            parse_port(None),
-            "socks5".into(),
-            if has_userinfo { "auth" } else { "none" }.into(),
-            String::new(),
-        ),
-        "http" => (
-            parse_port(Some(80)),
-            "http".into(),
-            if has_userinfo { "auth" } else { "none" }.into(),
-            String::new(),
-        ),
-        "https" => (
-            parse_port(Some(443)),
-            "https".into(),
-            "tls".into(),
-            {
-                let s = q("sni");
-                if s.is_empty() { q("peer") } else { s }
-            },
-        ),
-        _ => unreachable!(),
-    };
-    let o = v.as_object_mut().unwrap();
-    o.insert("name".into(), pct(name).into());
-    o.insert("host".into(), host.trim_matches(['[', ']']).into());
-    o.insert("port".into(), port_val);
-    o.insert("network".into(), network.into());
-    o.insert("security".into(), security.into());
-    o.insert("sni".into(), sni.into());
-    v
-}
-
 pub(crate) fn pct(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
@@ -247,35 +147,9 @@ pub async fn state(State(app): State<App>) -> Json<Value> {
         &catalog_gemini_models,
         &tz,
     );
-    let mut vpn: Map<String, Value> = NET_SERVICES.iter().map(|n| (n.0.to_string(), use_vpn(&s, n.0).into())).collect();
-    let net_plugins = app.plugins.network_plugins();
-    for (pid, _) in &net_plugins {
-        let key = format!("plugin:{pid}");
-        vpn.insert(key.clone(), use_vpn(&s, &key).into());
-    }
-    for (k, &v) in &s.vpn {
-        if k.starts_with("plugin:") && !vpn.contains_key(k) {
-            vpn.insert(k.clone(), v.into());
-        }
-    }
     let mut night = s.night.clone();
     night.fill();
     let ha = &s.home_assistant;
-    let mut vless = vless_view(&s.vless);
-    let (info, verr) = app.proxy.status();
-    if app.proxy.removed() {
-        vless["plugin_removed"] = true.into();
-    }
-    if !verr.is_empty() {
-        vless["error"] = verr.into();
-    }
-    if let Some(Value::Object(i)) = info {
-        for k in ["name", "host", "port", "network", "security", "sni", "tcp_tunnel_health", "handshake"] {
-            if let Some(v) = i.get(k) {
-                vless[k] = v.clone();
-            }
-        }
-    }
     let str_of = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
     let wake_training = app.plugins.wake_training();
     let training_records = wake_training;
@@ -286,12 +160,6 @@ pub async fn state(State(app): State<App>) -> Json<Value> {
     let alice_running = !vqe_active && crate::alice::voice_daemon_running();
     let mut yandex_music = super::music::yandex_music_state(&app).await;
     yandex_music["login"] = super::yandex_login::status();
-    let active_link = s.vless.trim();
-    let vpn_subscriptions: Vec<Value> = s
-        .vpn_subscriptions
-        .iter()
-        .map(|sub| crate::vpn_sub::subscription_view(sub, active_link))
-        .collect();
     let mut out = json!({
         "version": version(),
         "home_plugin": match app.plugins.provider("homeassistant") {
@@ -301,13 +169,9 @@ pub async fn state(State(app): State<App>) -> Json<Value> {
         "profiles": s.profiles, "active": s.active, "last_profile": app.engine.last_profile(), "prompts": s.prompts, "live_voices": s.live_voices,
         "keys": {"openai": mask(&s.openai_key), "gemini": mask(&s.gemini_key), "grok": mask(&s.grok_key),
                  "elevenlabs": mask(&s.elevenlabs_key), "yandex": mask(&s.yandex_token)},
-        "eleven_keys": eleven, "gemini_keys": gemini, "gemini_pool": gemini_pool_summary, "vpn": vpn,
-        "chatgpt": {"accounts": crate::chatgpt_accounts::summary(&s)["accounts"], "active_id": s.chatgpt_active, "auto_switch":s.chatgpt_auto_switch, "signed_in": crate::settings::has_all(&s.chatgpt, &["refresh", "account"]),
+        "eleven_keys": eleven, "gemini_keys": gemini, "gemini_pool": gemini_pool_summary, "chatgpt": {"accounts": crate::chatgpt_accounts::summary(&s)["accounts"], "active_id": s.chatgpt_active, "auto_switch":s.chatgpt_auto_switch, "signed_in": crate::settings::has_all(&s.chatgpt, &["refresh", "account"]),
                     "plan": str_of(&s.chatgpt, "plan"), "email": str_of(&s.chatgpt, "email"),
                     "login": chatgpt_login, "chat": super::memory::chat_state(&app), "memory": memory_state(&s,&app.plugins), "limited_until": crate::chatgpt::LIMITED_UNTIL.load(std::sync::atomic::Ordering::Relaxed)},
-        "vless": vless,
-        "vpn_subscriptions": vpn_subscriptions,
-        "vpn_auto_switch": s.vpn_auto_switch,
         "youtube": super::music::youtube_state(&app).await,
         "yandex_music": yandex_music,
         "bio": app.bio.list_view(),
@@ -362,7 +226,6 @@ pub async fn state(State(app): State<App>) -> Json<Value> {
         "plugin_wakes": app.plugins.wake_choices(|phrase| app.engine.plugin_word_available(phrase)),
         "spotcmd_available": app.data_dir.join("spotcmd").is_file(),
         "plugins": app.plugins.summary(),
-        "vpn_plugins": net_plugins.iter().map(|(id, name)| json!({"id": id, "name": name})).collect::<Vec<_>>(),
         "providers": app.plugins.service_providers(),
         "music_providers": app.plugins.music_providers().iter().map(|p| json!({"id": p.id, "name": p.name, "ready": p.ready})).collect::<Vec<_>>(),
         "text_plugins": app.plugins.text_plugins(),
@@ -388,44 +251,5 @@ mod tests {
         assert_eq!(mask(""), "");
         assert_eq!(mask("short"), "задан");
         assert_eq!(mask("key-1234567890abcd"), "задан, …abcd");
-    }
-
-    #[test]
-    fn wireguard_snapshot_does_not_expose_config() {
-        let v = vless_view("# client\n[Interface]\nPrivateKey = private-value\n[Peer]\nEndpoint = hidden.example:555");
-        assert_eq!(v["security"], "WireGuard");
-        let text = v.to_string();
-        assert!(!text.contains("private-value") && !text.contains("hidden.example"));
-    }
-
-    #[test]
-    fn parses_vless_for_display() {
-        let v = vless_view("vless://id@example.org:443?type=tcp&security=reality&sni=a.b#%D0%94%D0%BE%D0%BC");
-        assert_eq!(v["host"], "example.org");
-        assert_eq!(v["port"], 443);
-        assert_eq!(v["security"], "reality");
-        assert_eq!(v["name"], "Дом");
-
-        let s = vless_view("socks5h://user:secret@[::1]:1080#LAN");
-        assert_eq!(s["host"], "::1");
-        assert_eq!(s["port"], 1080);
-        assert_eq!(s["network"], "socks5");
-        assert_eq!(s["security"], "auth");
-        assert_eq!(s["name"], "LAN");
-        assert!(!s.to_string().contains("secret"));
-
-        let h = vless_view("http://proxy.local");
-        assert_eq!(h["host"], "proxy.local");
-        assert_eq!(h["port"], 80);
-        assert_eq!(h["network"], "http");
-        assert_eq!(h["security"], "none");
-
-        let hs = vless_view("https://u:p@tls-proxy.example?sni=edge.example");
-        assert_eq!(hs["host"], "tls-proxy.example");
-        assert_eq!(hs["port"], 443);
-        assert_eq!(hs["network"], "https");
-        assert_eq!(hs["security"], "tls");
-        assert_eq!(hs["sni"], "edge.example");
-        assert!(!hs.to_string().contains(":p@"));
     }
 }

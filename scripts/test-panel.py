@@ -1260,7 +1260,7 @@ def check(browser, width):
                 visit("/security#updates")
                 page.locator("#sec-wizard").click()
                 expect(tour).to_be_visible()
-                for title in ("VPN по желанию", "Подключите ассистента", "Проверьте связь", "Отклик на имя", "Укажите город",
+                for title in ("Подключите ассистента", "Проверьте связь", "Отклик на имя", "Укажите город",
                               "Часовой пояс", "Выберите плагины", "Попробуйте команду"):
                     tour.get_by_role("button", name="Дальше").click()
                     expect(tour).to_contain_text(title)

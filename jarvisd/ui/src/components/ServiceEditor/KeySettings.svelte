@@ -1,6 +1,5 @@
 <script>
   import { icon } from "#helpers/core.js";
-  import VpnSwitch from "./VpnSwitch.svelte";
 
   let { service, state: snapshot, action, keydown } = $props();
   let id = $derived(service.id);
@@ -129,4 +128,3 @@
     </ol>
   </section>
 {/if}
-<VpnSwitch {id} state={snapshot} {action} />

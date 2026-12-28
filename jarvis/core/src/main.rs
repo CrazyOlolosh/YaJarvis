@@ -75,7 +75,6 @@ mod updates;
 mod telemetry;
 mod vpn;
 mod wake_prep;
-mod vpn_sub;
 mod vqe_ctl;
 mod wake;
 mod wake_profiles;
@@ -516,7 +515,7 @@ async fn run(f: Flags, store: settings::Store) {
     let host = plugins::Host::new(f.data.clone(), hooks);
     let _ = host_cell.set(Arc::downgrade(&host));
     {
-        let (host, proxy, store) = (host.clone(), proxy.clone(), store.clone());
+        let (host, store) = (host.clone(), store.clone());
         let installing = std::env::var_os("JARVIS_INSTALL_MODULE").is_some();
         if installing {
             host.load().await;
@@ -525,9 +524,7 @@ async fn run(f: Flags, store: settings::Store) {
             if !installing {
                 host.load_at_boot().await;
             }
-            tokio::spawn(proxy.run(host.clone()));
             host.clone().restore_pending_plugins().await;
-            vpn_sub::revalidate_cached_tcp_tls(&host, &store).await;
         });
     }
     {

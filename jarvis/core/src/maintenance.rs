@@ -30,7 +30,6 @@ struct Health {
     mic_muted: bool,
     free_mb: u64,
     dead: Vec<String>,
-    vpn_error: String,
     update_failed: bool,
 }
 
@@ -44,9 +43,6 @@ fn problems(h: &Health) -> Vec<String> {
     }
     if !h.dead.is_empty() {
         out.push(format!("не запускаются плагины: {}", h.dead.join(", ")));
-    }
-    if !h.vpn_error.is_empty() {
-        out.push(format!("VPN: {}", h.vpn_error.chars().take(120).collect::<String>()));
     }
     if h.update_failed {
         out.push("последнее обновление не установилось".into());
@@ -191,7 +187,6 @@ async fn run(app: &App, date: jiff::civil::Date) {
         mic_muted: app.engine.mic.is_muted(),
         free_mb,
         dead,
-        vpn_error: app.proxy.status().1,
         update_failed: app.data_dir.join("update-rust.error").exists(),
     };
     let report = Report {
@@ -275,7 +270,6 @@ mod tests {
             mic_muted: false,
             free_mb: 500,
             dead: vec![],
-            vpn_error: String::new(),
             update_failed: false,
         };
         assert!(problems(&h).is_empty());

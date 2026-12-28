@@ -566,48 +566,6 @@ pub struct MemorySettings {
     pub model: String,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub struct VpnSubNode {
-    pub id: String,
-    pub link: String,
-    pub name: String,
-    pub host: String,
-    pub port: u16,
-    pub network: String,
-    pub security: String,
-    pub sni: String,
-    #[serde(default = "default_true")]
-    pub supported: bool,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub error: String,
-}
-
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub struct VpnSubscription {
-    pub id: String,
-    pub name: String,
-    pub url: String,
-    pub updated_at: i64,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub error: String,
-    #[serde(default)]
-    pub send_hwid: bool,
-    pub fingerprint: SubscriptionFingerprint,
-    #[serde(deserialize_with = "nd")]
-    pub nodes: Vec<VpnSubNode>,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SubscriptionFingerprint {
-    #[default]
-    Original,
-    Chrome,
-    Firefox,
-}
-
 pub const DEFAULT_HA_PHRASE_VOLUME: i64 = 6;
 fn default_ha_phrase_volume() -> i64 { DEFAULT_HA_PHRASE_VOLUME }
 
@@ -706,10 +664,6 @@ pub struct Settings {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     #[serde(deserialize_with = "nd")]
     pub vpn: BTreeMap<String, bool>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "nd")]
-    pub vpn_subscriptions: Vec<VpnSubscription>,
-    #[serde(skip_serializing_if = "is_false")]
-    pub vpn_auto_switch: bool,
 
     #[serde(deserialize_with = "nd")]
     pub profiles: Vec<Profile>,
@@ -896,8 +850,6 @@ impl Default for Settings {
             vless: String::new(),
             proxy_yandex: false,
             vpn: BTreeMap::new(),
-            vpn_subscriptions: vec![],
-            vpn_auto_switch: false,
             profiles: vec![Profile {
                 id: "p1".into(),
                 name: "Джарвис".into(),

@@ -67,7 +67,7 @@
         <small>Колонка обратится к сервисам с вашими ключами и покажет время ответа.</small>
       </div>
       <div class="f">
-        <label for="conn-plugins">Умный дом, музыка, VPN</label>
+        <label for="conn-plugins">Умный дом, музыка</label>
         <a id="conn-plugins" class="btn" href="/plugins">Каталог</a>
         <small>Эти сервисы ставятся как плагины, их настройки — на странице плагина.</small>
       </div>

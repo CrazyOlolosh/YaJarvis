@@ -225,12 +225,6 @@ pub(crate) fn collect_secrets(s: &crate::settings::Settings) -> Vec<String> {
             push_secret(&mut set, &decoded);
         }
     }
-    for sub in &s.vpn_subscriptions {
-        push_secret(&mut set, &sub.url);
-        for node in &sub.nodes {
-            push_secret(&mut set, &node.link);
-        }
-    }
     push_secret(&mut set, &s.password_hash);
     push_secret(&mut set, &s.session_key);
     push_secret(&mut set, &s.ha_bridge_token);
@@ -663,33 +657,6 @@ fn keys_section(app: &App, s: &crate::settings::Settings) -> String {
     out
 }
 
-fn network_section(app: &App, s: &crate::settings::Settings) -> String {
-    let mut out = String::new();
-    let (_, vless_error) = app.proxy.status();
-    let _ = writeln!(
-        out,
-        "vless: {}, подписок VPN {}, узлов в подписках {}{}",
-        if s.vless.trim().is_empty() { "нет" } else { "задан" },
-        s.vpn_subscriptions.len(),
-        s.vpn_subscriptions.iter().map(|x| x.nodes.len()).sum::<usize>(),
-        if vless_error.is_empty() { String::new() } else { format!(", ошибка: {vless_error}") }
-    );
-    for sub in &s.vpn_subscriptions {
-        if !sub.error.is_empty() {
-            let _ = writeln!(out, "  подписка: ошибка {}", sub.error);
-        }
-    }
-    for (id, title, _) in super::state::NET_SERVICES {
-        let route = match app.proxy.route(id) {
-            crate::vpn::Route::Direct => "напрямую".to_string(),
-            crate::vpn::Route::Tunnel(_) => "через VPN".to_string(),
-            crate::vpn::Route::Blocked(why) => format!("заблокировано: {why}"),
-        };
-        let _ = writeln!(out, "{id} ({title}): vpn={} → {route}", super::state::use_vpn(s, id));
-    }
-    out
-}
-
 fn plugins_section(app: &App) -> String {
     let mut out = String::new();
     for p in app.plugins.list() {
@@ -1053,10 +1020,6 @@ pub(crate) struct ReportData {
     pub has_openai: bool,
     pub has_grok: bool,
     pub has_chatgpt: bool,
-    pub has_vless: bool,
-    pub vless_error: String,
-    pub vpn_subscriptions_count: usize,
-    pub vpn_enabled_services: Vec<String>,
     pub initial_audio: Value,
     pub plugins: Value,
     pub telemetry: Option<crate::telemetry::Point>,
@@ -1147,24 +1110,6 @@ pub(crate) fn render_report(data: &ReportData, extra_secrets: &[String]) -> Stri
     let _ = writeln!(out, "has_openai: {}", data.has_openai);
     let _ = writeln!(out, "has_grok: {}", data.has_grok);
     let _ = writeln!(out, "has_chatgpt: {}", data.has_chatgpt);
-    let _ = writeln!(out, "has_vless: {}", data.has_vless);
-    let _ = writeln!(out, "vpn_subscriptions_count: {}", data.vpn_subscriptions_count);
-    if !data.vless_error.is_empty() {
-        let _ = writeln!(
-            out,
-            "vless_error: {}",
-            redact_secrets(&data.vless_error, extra_secrets)
-        );
-    }
-    let _ = writeln!(
-        out,
-        "vpn_enabled_services: {}",
-        if data.vpn_enabled_services.is_empty() {
-            "(none)".to_string()
-        } else {
-            data.vpn_enabled_services.join(", ")
-        }
-    );
     let _ = writeln!(out);
 
     for (title, body) in &data.sections {
@@ -1267,18 +1212,11 @@ pub async fn report(State(app): State<App>) -> Response {
     } else {
         active.backend_model.clone()
     };
-    let (_, vless_error) = app.proxy.status();
-    let vpn_enabled_services = super::state::NET_SERVICES
-        .iter()
-        .filter(|(id, _, _)| super::state::use_vpn(&s, id))
-        .map(|(id, _, _)| (*id).to_string())
-        .collect();
 
     let tz = app.store.timezone();
     let mut sections = vec![
         ("profiles".to_string(), profiles_section(&s)),
         ("keys".to_string(), keys_section(&app, &s)),
-        ("network".to_string(), network_section(&app, &s)),
         ("plugins_detail".to_string(), plugins_section(&app)),
         ("saved_journal (переживает перезагрузку)".to_string(), crate::logkeep::tail(&app.data_dir, 200)),
         ("maintenance".to_string(), crate::maintenance::report_section(&app.data_dir)),
@@ -1366,10 +1304,6 @@ pub async fn report(State(app): State<App>) -> Response {
         has_openai: !s.openai_key.trim().is_empty(),
         has_grok: !s.grok_key.trim().is_empty(),
         has_chatgpt: crate::settings::has_all(&s.chatgpt, &["refresh", "account"]),
-        has_vless: !s.vless.trim().is_empty(),
-        vless_error,
-        vpn_subscriptions_count: s.vpn_subscriptions.len(),
-        vpn_enabled_services,
         initial_audio: app.engine.initial_audio_diag(),
         plugins: app.plugins.summary(),
         telemetry: app.telemetry.since(300).into_iter().last(),
@@ -1440,20 +1374,6 @@ mod tests {
         let mut s = crate::settings::Settings::default();
         s.gemini_key = "AIzaSyExampleKey123456".into();
         s.vless = "vless://uuid-1111@vpn.example.com:443?type=tcp&security=reality#Home".into();
-        s.vpn_subscriptions.push(crate::settings::VpnSubscription {
-            id: "s1".into(),
-            name: "Provider".into(),
-            url: "https://sub.secret-vpn.example/token/abc123def".into(),
-            updated_at: 1,
-            error: String::new(),
-            send_hwid: false,
-            fingerprint: Default::default(),
-            nodes: vec![crate::settings::VpnSubNode {
-                id: "n1".into(),
-                link: "vless://sub-node-uuid@subnode.example.org:443?type=tcp#SubNode".into(),
-                ..Default::default()
-            }],
-        });
         s.password_hash = "$2b$12$verysecrethashvalue".into();
         s.ha_bridge_token = "hab-secret-token-654321".into();
         s.home_assistant = json!({"url": "http://192.168.1.10:8123", "token": "ha-long-token-987654"});
@@ -1476,7 +1396,6 @@ mod tests {
         let sample = concat!(
             "ошибка подключения https://x?key=AIzaSyAnother999&a=1 ",
             "link=vless://uuid-1111@vpn.example.com:443?type=tcp&security=reality#Home ",
-            "sub=https://sub.secret-vpn.example/token/abc123def ",
             "node=vless://sub-node-uuid@subnode.example.org:443?type=tcp#SubNode ",
             "auth Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.sig ",
             "Cookie: sid=topsecret; theme=dark\n",
@@ -1490,8 +1409,6 @@ mod tests {
             "AIzaSyAnother999",
             "uuid-1111",
             "vpn.example.com",
-            "sub.secret-vpn.example",
-            "abc123def",
             "sub-node-uuid",
             "subnode.example.org",
             "eyJhbGciOiJIUzI1NiJ9",
@@ -1634,10 +1551,6 @@ mod tests {
             has_openai: true,
             has_grok: false,
             has_chatgpt: false,
-            has_vless: false,
-            vless_error: String::new(),
-            vpn_subscriptions_count: 1,
-            vpn_enabled_services: vec!["gemini".into()],
             initial_audio: json!({"status": "ok"}),
             plugins: json!({"installed": ["vpn"], "enabled": ["vpn"]}),
             telemetry: None,
@@ -1651,7 +1564,6 @@ mod tests {
         assert!(report_text.contains("[system]"));
         assert!(report_text.contains("firmware: 4923786594 (Buildroot 2023.11.1, user)"));
         assert!(report_text.contains("[settings]"));
-        assert!(report_text.contains("vpn_subscriptions_count: 1"));
         assert!(report_text.contains("[initial_audio]"));
         assert!(report_text.contains("[plugins]"));
         assert!(report_text.contains("[telemetry]"));
@@ -1714,10 +1626,6 @@ openai: [REDACTED]"));
             has_openai: false,
             has_grok: false,
             has_chatgpt: false,
-            has_vless: false,
-            vless_error: String::new(),
-            vpn_subscriptions_count: 0,
-            vpn_enabled_services: vec![],
             initial_audio: json!({}),
             plugins: json!({}),
             telemetry: None,
