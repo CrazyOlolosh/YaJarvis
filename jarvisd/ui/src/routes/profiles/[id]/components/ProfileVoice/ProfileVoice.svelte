@@ -1,6 +1,6 @@
 <script module>
-  const defaultVoices = { openai: "cedar", gemini: "Charon", chatgpt: "cove", grok: "rex" };
-  const groupKeys = { gemini: "gemini_voice_groups", chatgpt: "chatgpt_voice_groups", grok: "grok_voice_groups" };
+  const defaultVoices = { openai: "cedar", gemini: "Charon", grok: "rex" };
+  const groupKeys = { gemini: "gemini_voice_groups", grok: "grok_voice_groups" };
   const manualPreview = Symbol();
   const fallbackPreview = Symbol();
   // Голоса каталога Gemini 4 (с дефисом в ID) старые модели не знают.
@@ -123,9 +123,6 @@
     name: group.name,
     items: group.voices.map((item) => ({ id: item.ID, name: item.name || item.ID, note: item.Note })),
   })));
-  let subscriptionVoices = $derived(engine === "chatgpt" ? groups.flatMap(group => group.items).map(item => ({
-    ...item, name: item.id === "rindo" ? "Rindō" : item.name.charAt(0).toUpperCase() + item.name.slice(1),
-  })) : []);
   let gemini = $derived(engine === "gemini");
   let fallbackVoices = $derived(gemini
     ? voiceGroups(S, "gemini").flatMap((group) => group.voices).filter((item) => !isCatalogVoice(item.ID))
@@ -479,7 +476,7 @@
 </script>
 
 {#snippet options(items, more = false)}
-  <div class={["voices", (gemini || engine === "chatgpt") && styles.controls]}>
+  <div class={["voices", gemini && styles.controls]}>
     {#if items.length && !more}
     <select aria-label="Голос" value={items.some(item => item.id === selected) ? selected : ""}
       onchange={ev => choose(ev.currentTarget.value)}>
@@ -530,9 +527,7 @@
 <section class="sec" id="profile-voice">
   <div class="sec-h">
     <h2>Голос</h2>
-    {#if engine === "chatgpt"}
-      <p>Первую пробу колонка запрашивает у GPT-Live в рамках лимитов подписки. Повторно она воспроизводит сохранённый образец.</p>
-    {:else if gemini}
+    {#if gemini}
       <p>Послушайте голос на колонке. Пробу выбранного голоса колонка сохраняет для повторного воспроизведения.</p>
     {:else}
       <p>Кнопка рядом с голосом — колонка скажет им пробную фразу. Первый раз это около цента, дальше фраза играет с самой колонки бесплатно</p>
@@ -552,8 +547,6 @@
         {:else}
           <p class="note">В аккаунте нет доступных голосов.</p>
         {/if}
-      {:else if engine === "chatgpt"}
-        {@render options(subscriptionVoices)}
       {:else if noneTts}
         <p class="note">Озвучка отключена: команды подтверждаются короткими звуковыми сигналами.</p>
       {:else if geminiTts}

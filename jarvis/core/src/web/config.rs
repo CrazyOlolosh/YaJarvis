@@ -460,7 +460,7 @@ pub async fn profile(State(app): State<App>, Json(mut p): Json<Profile>) -> Resp
         if p.llm_engine.is_empty() && !p.llm_plugin.is_empty() {
             p.llm_engine = p.llm_plugin.clone();
         }
-        if matches!(p.llm_engine.as_str(), "" | "openai" | "chatgpt" | "gemini" | "grok" | "local") {
+        if matches!(p.llm_engine.as_str(), "" | "openai" | "gemini" | "grok" | "local") {
             p.llm_plugin.clear();
         } else {
             p.llm_plugin = p.llm_engine.clone();
@@ -469,13 +469,8 @@ pub async fn profile(State(app): State<App>, Json(mut p): Json<Profile>) -> Resp
             p.engine = "classic".into();
         }
     }
-    if !p.is_classic() && p.engine == "chatgpt" {
-        p.chatgpt_dot_id = p.chatgpt_dot_id.trim().to_owned();
-        if !p.chatgpt_dot_id.is_empty() && !crate::chatgpt::valid_dot_id(&p.chatgpt_dot_id) {
-            return bad("Укажите ID Dot без ссылки и пробелов.");
-        }
-        let Some(voice) = crate::chatgpt::voice(&p.voice) else { return bad("Этот голос недоступен для подписки ChatGPT") };
-        p.voice = voice;
+    if p.engine == "chatgpt" || p.llm_engine == "chatgpt" {
+        return bad("ChatGPT по подписке в этой сборке нет");
     }
     if p.engine == "gemini" || (p.is_classic() && p.llm_engine == "gemini") {
         p.gemini_agent_id = p.gemini_agent_id.trim().to_owned();

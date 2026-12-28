@@ -7,12 +7,12 @@ function formatUptime(seconds) {
   return `${minutes} мин`;
 }
 
-function setupSteps({ keys, chatgpt, profiles, active, text_plugins, settings }) {
+function setupSteps({ keys, profiles, active, text_plugins, settings }) {
   const profile = profiles.find((item) => item.id === active);
   const hasTextPlugin = (text_plugins || []).some(({ id }) => profile?.llm_engine === id || profile?.llm_plugin === id);
   return [
     {
-      done: Boolean(keys.openai || keys.gemini || keys.grok || chatgpt.signed_in || hasTextPlugin),
+      done: Boolean(keys.openai || keys.gemini || keys.grok || hasTextPlugin),
       title: "Подключить модель", text: "Выберите готовый сервис или установите свой текстовый плагин", href: "/connections",
     },
     {

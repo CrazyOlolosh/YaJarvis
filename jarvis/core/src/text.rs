@@ -300,7 +300,6 @@ impl Engine {
 
         #[derive(Clone, PartialEq, Eq)]
         enum SttProvider {
-            ChatGpt,
             OpenAi,
             ElevenLabs,
             Gemini,
@@ -308,9 +307,6 @@ impl Engine {
         }
 
         let classic_stt = p.effective_stt_engine();
-        let has_chatgpt = matches!(fmt, "ogg" | "wav")
-            && crate::chatgpt::signed_in(&s.chatgpt)
-            && self.host.provider("chatgpt").is_ok();
         let has_openai = !s.openai_key.trim().is_empty() && self.host.provider("openai").is_ok();
         let has_eleven = !s.elevenlabs_key.trim().is_empty() && self.host.provider("elevenlabs").is_ok();
         let gemini_keys = crate::gemini_pool::effective_keys(&s.gemini_keys, &s.gemini_key);
@@ -340,7 +336,6 @@ impl Engine {
             }
         } else {
             match p.engine.as_str() {
-                "chatgpt" if has_chatgpt => push_unique(SttProvider::ChatGpt),
                 "openai" | "live" | "" if has_openai => push_unique(SttProvider::OpenAi),
                 "eleven_realtime" | "elevenlabs" if has_eleven => push_unique(SttProvider::ElevenLabs),
                 "gemini" if has_gemini => push_unique(SttProvider::Gemini),
@@ -348,9 +343,6 @@ impl Engine {
             }
         }
 
-        if has_chatgpt {
-            push_unique(SttProvider::ChatGpt);
-        }
         if has_openai {
             push_unique(SttProvider::OpenAi);
         }
@@ -365,45 +357,13 @@ impl Engine {
         }
 
         if candidates.is_empty() {
-            return Err("Для расшифровки голосовых подключите ChatGPT по подписке, OpenAI, ElevenLabs или Gemini в «Подключениях».".into());
+            return Err("Для расшифровки голосовых подключите OpenAI, ElevenLabs или Gemini в «Подключениях».".into());
         }
 
         let mut primary_err: Option<String> = None;
         for (idx, cand) in candidates.iter().enumerate() {
             let is_primary = idx == 0;
             let (name, res): (&str, Result<String, String>) = match cand {
-                SttProvider::ChatGpt => {
-                    let model_res = match self.host.provider("chatgpt") {
-                        Ok(provider) => {
-                            let res = provider
-                                .request(
-                                    "voice.transcribe",
-                                    json!({
-                                        "audio": clean_b64,
-                                        "format": fmt,
-                                        "language": lang.unwrap_or(""),
-                                        "voice": p.voice
-                                    }),
-                                    Duration::from_secs(85),
-                                )
-                                .await;
-                            let warm = provider.clone();
-                            tokio::spawn(async move {
-                                let _ = warm.request("voice.warm", json!({}), Duration::from_secs(5)).await;
-                            });
-                            res.and_then(|v| {
-                                let t = v.as_str().or_else(|| v["text"].as_str()).unwrap_or("").trim();
-                                if t.is_empty() {
-                                    Err("Речь не распознана".into())
-                                } else {
-                                    Ok(t.to_string())
-                                }
-                            })
-                        }
-                        Err(err) => Err(err),
-                    };
-                    ("chatgpt", model_res)
-                }
                 SttProvider::OpenAi => {
                     let m = if is_primary && p.is_classic() { p.stt_model.as_str() } else { "" };
                     ("openai", stt_cloud(&self.host, "openai", &s.openai_key, clean_b64, fmt, m, lang).await)

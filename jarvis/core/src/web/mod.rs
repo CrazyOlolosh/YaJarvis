@@ -10,7 +10,6 @@
 
 pub(crate) mod auth;
 pub(crate) mod backup;
-mod chatgpt;
 mod config;
 mod console;
 pub(crate) mod diagnostics;
@@ -252,11 +251,6 @@ pub fn router(app: App) -> Router {
         .route("/api/onboarded", post(plugins::onboarded))
         .route("/api/talk", post(talk::talk))
         .route("/api/say", post(talk::say))
-        .route("/api/chatgpt/login", post(chatgpt::login))
-        .route("/api/chatgpt/accounts", post(chatgpt::accounts))
-        .route("/api/chatgpt/usage", post(chatgpt::usage))
-        .route("/api/chatgpt/live-stats", get(chatgpt::live_stats))
-        .route("/api/chatgpt", delete(chatgpt::logout))
         .route("/api/backup", get(backup::download))
         .route("/api/backup/restore", post(backup::restore).layer(DefaultBodyLimit::max(jarvis_station::backup::MAX_ZIP + 1)))
         .route("/api/stop", post(talk::stop))

@@ -7,7 +7,6 @@
   import styles from "./Memory.module.css";
 
   const providers = [
-    ["chatgpt", "Подписка ChatGPT"],
     ["gemini", "Google Gemini — ключ"],
     ["openai", "OpenAI — ключ, платно"],
   ];
@@ -228,7 +227,7 @@
           {:else if settings.active}
             <small>Сейчас: {providerName(settings.active)} · {versionName(settings.active_model)}.{provider && !available[provider] ? " Выбранное не подключено — работает автовыбор." : ""} Раз в несколько десятков реплик старое уходит в досье и конспект.</small>
           {:else}
-            <small class="err">Нужна текстовая модель: подписка ChatGPT, ключ Gemini или OpenAI — в разделе <a href="/connections">Голос и ИИ</a>. Пока её нет, архив пишется, но не сжимается.</small>
+            <small class="err">Нужна текстовая модель: ключ Gemini или OpenAI — в разделе <a href="/connections">Голос и ИИ</a>. Пока её нет, архив пишется, но не сжимается.</small>
           {/if}
         </div>
         {#if modelProvider && provider !== "none"}

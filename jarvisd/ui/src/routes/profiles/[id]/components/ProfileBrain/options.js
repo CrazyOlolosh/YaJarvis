@@ -4,7 +4,6 @@ import { pluginModels, usesOpenAiModel } from "../profileDraft.js";
 const engines = [
   { id: "classic", name: "Свой пайплайн (STT → LLM → TTS)", description: "Соберите цепочку из разных провайдеров и плагинов: распознавание речи, текстовая модель (включая OpenRouter / плагины) и озвучка" },
   { id: "eleven_realtime", name: "ElevenLabs — живой разговор", description: "Eleven Realtime Mini или Max: распознавание, мозг, голос и перебивания вместе. Нужен только ключ ElevenLabs" },
-  { id: "chatgpt", name: "GPT-Live по подписке", description: "Ваш ChatGPT Plus или Pro: минуты не оплачиваются, есть лимиты подписки. Нужен вход в «Подключениях»" },
   { id: "openai", name: "GPT-Live", description: "OpenAI по ключу API. Около 5 центов за минуту разговора" },
   { id: "gemini", name: "Gemini Live", description: "Google. Примерно вдвое дешевле, есть бесплатный уровень. Нужен ключ Gemini в «Подключениях»" },
   { id: "grok", name: "Grok Voice", description: "xAI. Около 5 центов за минуту, сам ищет в интернете. Нужен ключ xAI в «Подключениях»" },
@@ -63,10 +62,10 @@ export const geminiTextModels = [
 const defaultStt = { elevenlabs: "scribe_v2", openai: "gpt-4o-mini-transcribe", gemini: "gemini-3.5-transcribe" };
 const defaultTts = { elevenlabs: "eleven_flash_v2_5", openai: "gpt-4o-mini-tts", gemini: "gemini-3.1-flash-tts-preview" };
 const textProviders = [
-  ["openai", "OpenAI"], ["chatgpt", "ChatGPT по подписке"], ["gemini", "Google Gemini"], ["grok", "xAI Grok"],
+  ["openai", "OpenAI"], ["gemini", "Google Gemini"], ["grok", "xAI Grok"],
 ];
 const defaultTextProviders = [
-  ["", "Автовыбор (OpenAI / Gemini / Grok / ChatGPT)"],
+  ["", "Автовыбор (OpenAI / Gemini / Grok)"],
   ["local", "Только команды (без LLM)"],
 ];
 const noneTtsProvider = ["none", "Без озвучки (только сигналы)"];

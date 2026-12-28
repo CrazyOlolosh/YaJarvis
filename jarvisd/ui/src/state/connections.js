@@ -12,7 +12,7 @@ const CONN = { open: "", net: {}, tab: "svc" };
 let connectionView;
 const servicePlugin = (id) => S.providers?.[id]?.plugin || "home";
 
-export const NET_NAMES = { chatgpt: "ChatGPT", openai: "OpenAI", gemini: "Gemini", grok: "Grok", elevenlabs: "ElevenLabs", youtube: "YouTube" };
+export const NET_NAMES = { openai: "OpenAI", gemini: "Gemini", grok: "Grok", elevenlabs: "ElevenLabs", youtube: "YouTube" };
 
 function homeProvider(id, mono, name, about, more) {
   const provider = S[id] || {};
@@ -27,7 +27,6 @@ function homeProvider(id, mono, name, about, more) {
 
 export function connDefs() {
   const keys = S.keys || {};
-  const chatgpt = S.chatgpt;
   const youtube = S.youtube || {};
   const ym = S.yandex_music || {};
   const ymAccounts = Array.isArray(ym.accounts) ? ym.accounts : [];
@@ -51,12 +50,6 @@ export function connDefs() {
     { id: "homeassistant", group: "home", plugin: servicePlugin("homeassistant"), mono: "HA", name: "Home Assistant",
       about: "Полное управление умным домом, WebSocket-состояния, скрипты, климат и обратная связь HA → Джарвис",
       on: Boolean(S.home_assistant?.configured), state: S.home_assistant?.configured ? "подключено" : "не подключено" },
-    { id: "chatgpt", plugin: "", group: "voice", mono: "GP", name: "Подписка ChatGPT",
-      about: "Голос Джарвиса за счёт подписки Plus или Pro — без оплаты API за минуты",
-      more: "Включается у ассистента: движок «GPT-Live по подписке».",
-      on: Boolean(chatgpt.signed_in), wait: Boolean(chatgpt.login?.code),
-      state: chatgpt.signed_in ? ["вход выполнен", chatgpt.plan].filter(Boolean).join(" · ")
-        : chatgpt.login?.code ? "ждёт код" : "не подключено" },
     key("openai", { mono: "AI", name: "OpenAI", place: "sk-…", about: "Голос и «мозг» Джарвиса. Живой разговор — примерно 5 центов в минуту" }),
     key("gemini", { mono: "Ge", name: "Google Gemini", place: "AQ.… / AIza…", optional: true,
       about: "Gemini Live — примерно вдвое дешевле GPT-Live, есть бесплатный уровень. Можно добавить несколько ключей: у каждого свой бесплатный лимит",
@@ -202,14 +195,13 @@ function drawConns() {
   clearTimeout(view.wait);
   if (!view.checking && services.some((service) => service.wait)) {
     view.wait = setTimeout(async () => {
-      const was = { cg: S.chatgpt.signed_in, yt: S.youtube?.account?.signed_in, xm: S.xiaomi?.signed_in, sl: S.smartlife?.signed_in, ym: S.yandex_music?.login?.code };
+      const was = { yt: S.youtube?.account?.signed_in, xm: S.xiaomi?.signed_in, sl: S.smartlife?.signed_in, ym: S.yandex_music?.login?.code };
       view.checking = true;
       try {
         await reload();
         if (connectionView !== view) return;
         if (!was.sl && S.smartlife?.signed_in) toast("Smart Life подключён — ищу устройства");
         if (!was.xm && S.xiaomi?.signed_in) toast("Xiaomi Home подключён — ищу устройства");
-        if (!was.cg && S.chatgpt.signed_in) toast("ChatGPT подключён");
         if (!was.yt && S.youtube?.account?.signed_in) toast("YouTube подключён");
         const ym = S.yandex_music;
         if (was.ym && ym?.configured && !ym.login?.code && !ym.login?.error) toast("Аккаунт Яндекс Музыки подключён");
@@ -446,18 +438,6 @@ export async function serviceAction(t, root, redraw) {
     }
   }
 
-  if (t.id === "cg-auto") {
-    const enabled = t.value === "true";
-    try { await api("POST", "/api/chatgpt/accounts", {action:"auto", enabled}); await redraw(); }
-    catch(error) { t.value = String(!enabled); toast(error.message, true); }
-    return;
-  }
-  const cg = t.closest("[data-cg-select], [data-cg-remove]");
-  if (cg) {
-    const removing = cg.dataset.cgRemove !== undefined;
-    if (removing && !confirm("Удалить этот аккаунт с колонки? Остальные сохранятся.")) return;
-    return act(cg, async () => { await api("POST", "/api/chatgpt/accounts", {action:removing ? "remove":"select", id:removing ? cg.dataset.cgRemove:cg.dataset.cgSelect}); await redraw(); }, removing ? "Аккаунт удалён":"Аккаунт выбран");
-  }
   const gk = t.closest("[data-gk-remove], [data-gk-reset], [data-gk-reset-all], [data-gk-activate]");
   if (gk) {
     if (gk.dataset.gkResetAll !== undefined) {
@@ -572,8 +552,6 @@ export async function serviceAction(t, root, redraw) {
   const btn = t.closest("button[id]");
   if (!btn) return;
   switch (btn.id) {
-    case "cg-in": return act(btn, async () => { await api("POST", "/api/chatgpt/login"); await redraw(); });
-    case "cg-out": if (confirm("Выйти из ChatGPT на колонке?")) act(btn, async () => { await api("DELETE", "/api/chatgpt"); await redraw(); }); return;
     case "sl-in": {
       const code = field("#sl-code").value.trim();
       if (!code) return toast("Сначала вставьте код пользователя из Smart Life", true);

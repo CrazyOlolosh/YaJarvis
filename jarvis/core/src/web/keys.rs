@@ -324,11 +324,11 @@ mod tests {
     }
 
     #[test]
-    fn auto_select_engine_sets_chatgpt_and_custom_voices_validate_and_mutate() {
+    fn auto_select_engine_sets_openai_and_custom_voices_validate_and_mutate() {
         let mut s = Settings::default();
         assert_eq!(s.active_profile_ref().unwrap().engine, "");
-        s.auto_select_engine("chatgpt");
-        assert_eq!(s.active_profile_ref().unwrap().engine, "chatgpt");
+        s.auto_select_engine("openai");
+        assert_eq!(s.active_profile_ref().unwrap().engine, "openai");
 
         assert!(validate_voice_input("", "Достаточно длинное описание").is_err());
         assert!(validate_voice_input("Бархат", "коротко").is_err());

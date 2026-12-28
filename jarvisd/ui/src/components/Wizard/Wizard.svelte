@@ -47,7 +47,7 @@
 
   const stepMeta = [
     { short: "Колонка", title: "Колонка и микрофоны", targets: ["#nav .open-preferences", ".phone-dock a[href='/speaker']"], route: () => "/" },
-    { short: "Голос", title: "Подключите ассистента", targets: ["#cg-in", ".cn-body input", "#svc-chatgpt", "#svc-gemini", "#conns button"], route: () => "/connections" },
+    { short: "Голос", title: "Подключите ассистента", targets: [".cn-body input", "#svc-gemini", "#conns button"], route: () => "/connections" },
     { short: "Проверка", title: "Проверьте связь", targets: ["#conn-net"], route: () => "/connections" },
     { short: "Активация", title: "Отклик на имя", targets: ["#speaker-wake_reply_enabled", "#wake-reply-sound"], route: () => "/speaker#wake" },
     { short: "Город", title: "Укажите город", targets: ["#s-city"], route: () => "/speaker#system" },
@@ -424,7 +424,7 @@
           </div>
         {:else if step === 1}
           <p class={styles.desc}>
-            Нажмите «Подключить» рядом с нужным сервисом. Для ChatGPT добавьте аккаунт и подтвердите вход. Для Gemini вставьте ключ и нажмите «Сохранить».
+            Нажмите «Подключить» рядом с нужным сервисом. Для Gemini вставьте ключ и нажмите «Сохранить».
           </p>
           <div class={styles.chips}>
             {#each voiceServices as svc (svc.id)}

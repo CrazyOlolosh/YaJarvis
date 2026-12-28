@@ -88,10 +88,6 @@
     return run("save", async () => {
       const submitted = draftPayload;
       const payload = JSON.parse(submitted);
-      if (profile.engine === "chatgpt" && profile.chatgpt_dot && !payload.chatgpt_dot_id) {
-        tab = "brain";
-        throw new Error("Укажите ID Dot или выберите GPT-Live");
-      }
       if ((profile.engine === "gemini" || (profile.engine === "classic" && profile.llm_engine === "gemini")) && profile.gemini_agent && !payload.gemini_agent_id) {
         tab = "brain";
         throw new Error("Укажите ID агента Gemini или выключите режим агента");
@@ -148,7 +144,7 @@
     {/each}
   </nav>
 {/snippet}
-<ProfileBasics {tabs} dot={profile.engine === "chatgpt" && profile.chatgpt_dot} visible={tab==="main"} bind:this={basics}
+<ProfileBasics {tabs} visible={tab==="main"} bind:this={basics}
   initial={{ name: initial.name, color: initial.color, prompt: initial.prompt, wake_words: profileWakeWords(initial) }}
   prompts={S.prompts} wakeProfiles={S.wake_profiles || []} allProfiles={S.profiles || []}
   profileId={isNew ? "" : initial.id} standalone={S.standalone || {}}

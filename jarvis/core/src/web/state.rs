@@ -72,8 +72,8 @@ pub fn memory_state(s: &Settings, host: &crate::plugins::Host) -> Value {
     let backend = catalog().get("backend_models").cloned().unwrap_or(json!([]));
     json!({
         "separate": s.memory.separate, "off": s.memory.off, "provider": s.memory.provider, "model": s.memory.model,
-        "has": {"chatgpt": has("chatgpt"), "gemini": has("gemini"), "openai": has("openai")},
-        "models": {"chatgpt": backend, "gemini": [crate::llm::GEMINI_TEXT_MODEL], "openai": backend},
+        "has": {"gemini": has("gemini"), "openai": has("openai")},
+        "models": {"gemini": [crate::llm::GEMINI_TEXT_MODEL], "openai": backend},
         "active": active, "active_model": active.map(|provider| crate::llm::memory_model(s, provider)),
     })
 }
@@ -83,10 +83,6 @@ pub async fn state(State(app): State<App>) -> Json<Value> {
         super::home_vendor::state(&app,"xiaomi"),
         super::home_vendor::state(&app,"smartlife")
     );
-    let chatgpt_login=match app.plugins.provider("chatgpt"){
-        Ok(provider)=>provider.request("login.status",Value::Null,std::time::Duration::from_secs(1)).await.unwrap_or(Value::Null),
-        Err(_)=>Value::Null,
-    };
     let s = app.store.get();
     let model = hardware::station_model();
     let vol_pair = tokio::task::spawn_blocking(super::vol_pair).await.unwrap_or((-1, -1));
@@ -169,9 +165,7 @@ pub async fn state(State(app): State<App>) -> Json<Value> {
         "profiles": s.profiles, "active": s.active, "last_profile": app.engine.last_profile(), "prompts": s.prompts, "live_voices": s.live_voices,
         "keys": {"openai": mask(&s.openai_key), "gemini": mask(&s.gemini_key), "grok": mask(&s.grok_key),
                  "elevenlabs": mask(&s.elevenlabs_key), "yandex": mask(&s.yandex_token)},
-        "eleven_keys": eleven, "gemini_keys": gemini, "gemini_pool": gemini_pool_summary, "chatgpt": {"accounts": crate::chatgpt_accounts::summary(&s)["accounts"], "active_id": s.chatgpt_active, "auto_switch":s.chatgpt_auto_switch, "signed_in": crate::settings::has_all(&s.chatgpt, &["refresh", "account"]),
-                    "plan": str_of(&s.chatgpt, "plan"), "email": str_of(&s.chatgpt, "email"),
-                    "login": chatgpt_login, "chat": super::memory::chat_state(&app), "memory": memory_state(&s,&app.plugins), "limited_until": crate::chatgpt::LIMITED_UNTIL.load(std::sync::atomic::Ordering::Relaxed)},
+        "eleven_keys": eleven, "gemini_keys": gemini, "gemini_pool": gemini_pool_summary, "chatgpt": {"chat": super::memory::chat_state(&app), "memory": memory_state(&s,&app.plugins)},
         "youtube": super::music::youtube_state(&app).await,
         "yandex_music": yandex_music,
         "bio": app.bio.list_view(),

@@ -9,10 +9,7 @@ mod launchpatch;
 mod audio;
 mod bio;
 mod bluetooth;
-mod chatgpt;
 mod clock_sync;
-mod chatgpt_accounts;
-mod live_stats;
 mod buttons;
 mod sounds;
 mod speech_parts;
@@ -430,12 +427,6 @@ async fn run(f: Flags, store: settings::Store) {
             request: Box::new(move |id, method, params| {
                 let svc = svc.clone();
                 Box::pin(async move {
-                    if id == "chatgpt" && method == "voice.brain" {
-                        if !(svc.official)(&id) {
-                            return Err("official plugin required".into());
-                        }
-                        return chatgpt::brain_request(params).await;
-                    }
                     tokio::task::spawn_blocking(move || svc.call(&id, &method, &params)).await.unwrap_or_else(|e| Err(e.to_string()))
                 })
             }),
@@ -493,7 +484,6 @@ async fn run(f: Flags, store: settings::Store) {
                 let music = music.clone();
                 let engine = engine_cell.clone();
                 Box::new(move |manifest, name, data| {
-                    if manifest.id=="chatgpt" && name=="voice.event"{chatgpt::module_voice_event(data.clone());}
                     if manifest.provides("youtube") || manifest.provides("music") {
                         let was_playing = music.state().playing;
                         let next = (name == "music.related_end").then(|| data.as_str().map(str::to_owned)).flatten();
@@ -691,7 +681,6 @@ async fn run(f: Flags, store: settings::Store) {
     vqe_ctl::spawn_watchdog(store.clone(), f.data.clone(), mic.clone());
     let bio = Arc::new(bio::BioStore::open(&f.data));
     let raw_mic = audio::spawn_raw_mic(f.mic.with_file_name("raw_mic.sock"));
-    tokio::spawn(chatgpt::warm_loop(host.clone(), store.clone()));
     let journal = Arc::new(journal::Journal::default());
     let memory = {
         let (a, b) = (store.clone(), store.clone());

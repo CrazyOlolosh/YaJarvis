@@ -1,7 +1,7 @@
 //! IDs reserved for official packages and manifests of optional developer extensions.
 use super::Manifest;
 
-pub const EMBEDDED_VOICE_IDS: &[&str] = &["chatgpt", "openai", "gemini", "grok", "elevenlabs"];
+pub const EMBEDDED_VOICE_IDS: &[&str] = &["openai", "gemini", "grok", "elevenlabs"];
 
 pub const OFFICIAL_RUST_IDS: &[&str] = &[
     "homeassistant", "smartlife", "xiaomi", "vpn", "youtube", "training", "vosk",

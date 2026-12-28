@@ -310,7 +310,7 @@ export async function waitRestart(msg) {
   toast("Колонка долго не отвечает — обновите страницу через минуту", true);
 }
 
-// коды входа (YouTube, Google Диск, ChatGPT…) копируются нажатием
+// коды входа (YouTube, Google Диск…) копируются нажатием
 globalThis.document?.addEventListener("click", (e) => {
   const c = e.target.closest?.(".code-big");
   if (c) copyText(c.textContent.trim()).then(() => toast("Код скопирован"), () => toast("Не получилось скопировать", true));

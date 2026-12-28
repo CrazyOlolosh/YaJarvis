@@ -1,6 +1,5 @@
-use super::{Host, Manifest};
+use super::Host;
 use futures_util::{SinkExt, StreamExt};
-use jarvis_chatgpt::{Callback, ChatGpt};
 use jarvis_cloud::{Message, Provider};
 use serde_json::{Value, json};
 use std::{
@@ -13,6 +12,10 @@ use std::{
     time::Duration,
 };
 use tokio::{sync::mpsc, task::AbortHandle};
+
+type Callback = Arc<
+    dyn Fn(String, Value) -> Pin<Box<dyn Future<Output = Result<Value, String>> + Send>> + Send + Sync,
+>;
 
 struct Cloud {
     provider: Provider,
@@ -151,7 +154,6 @@ impl Cloud {
 }
 
 pub enum Builtin {
-    ChatGpt(ChatGpt),
     Cloud(Cloud),
 }
 
@@ -159,25 +161,15 @@ impl Builtin {
     /// Start an in-process voice or cloud provider bound to the plugin host hooks.
     pub fn start(id: &str, host: Weak<Host>) -> Result<Arc<Self>, String> {
         let provider_id = id.to_owned();
-        let manifest = Manifest {
-            id: provider_id.clone(),
-            ..Default::default()
-        };
         let services: Callback = Arc::new(move |method, params| {
             let host = host.clone();
             let id = provider_id.clone();
-            let manifest = manifest.clone();
             Box::pin(async move {
                 let host = host.upgrade().ok_or("Ядро завершилось")?;
-                if id == "chatgpt" && method == "voice.event" {
-                    (host.hooks.event)(&manifest, &method, params);
-                    return Ok(Value::Null);
-                }
                 (host.hooks.request)(id, method, params).await
             })
         });
         match id {
-            "chatgpt" => Ok(Arc::new(Self::ChatGpt(ChatGpt::new(services)))),
             "openai" | "gemini" | "grok" | "elevenlabs" => {
                 Ok(Arc::new(Self::Cloud(Cloud::new(id, services)?)))
             }
@@ -194,7 +186,6 @@ impl Builtin {
     ) -> Pin<Box<dyn Future<Output = Result<Value, String>> + Send + 'a>> {
         Box::pin(async move {
             let fut: Pin<Box<dyn Future<Output = Result<Value, String>> + Send + '_>> = match self {
-                Self::ChatGpt(provider) => Box::pin(provider.request(method, params)),
                 Self::Cloud(provider) => Box::pin(provider.request(method, params)),
             };
             tokio::time::timeout(timeout, fut)
@@ -207,7 +198,6 @@ impl Builtin {
     pub fn stop(&self) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
         Box::pin(async move {
             match self {
-                Self::ChatGpt(provider) => provider.shutdown().await,
                 Self::Cloud(provider) => provider.stop(),
             }
         })

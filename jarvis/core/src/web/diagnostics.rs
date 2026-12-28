@@ -232,16 +232,6 @@ pub(crate) fn collect_secrets(s: &crate::settings::Settings) -> Vec<String> {
     if let Some(token) = s.home_assistant.get("token").and_then(Value::as_str) {
         push_secret(&mut set, token);
     }
-    for field in ["refresh", "access", "id_token", "email"] {
-        if let Some(val) = s.chatgpt.get(field).and_then(Value::as_str) {
-            push_secret(&mut set, val);
-        }
-        for account in &s.chatgpt_accounts {
-            if let Some(val) = account.auth.get(field).and_then(Value::as_str) {
-                push_secret(&mut set, val);
-            }
-        }
-    }
     for field in ["ssecurity", "service_token", "passToken"] {
         if let Some(val) = s.xiaomi.get(field).and_then(Value::as_str) {
             push_secret(&mut set, val);
@@ -623,27 +613,6 @@ fn keys_section(app: &App, s: &crate::settings::Settings) -> String {
             if k.until != 0 && now < k.until { format!(": пауза до {} ({})", k.until, k.why) } else { ": готов".into() }
         );
     }
-    let chatgpt = crate::chatgpt_accounts::summary(s);
-    let accounts = chatgpt["accounts"].as_array().cloned().unwrap_or_default();
-    let _ = writeln!(
-        out,
-        "chatgpt: аккаунтов {}, автопереключение {}, вход в активный: {}",
-        accounts.len(),
-        short(&chatgpt["auto_switch"]),
-        crate::settings::has_all(&s.chatgpt, &["refresh", "account"])
-    );
-    for (i, a) in accounts.iter().enumerate() {
-        let _ = writeln!(
-            out,
-            "  аккаунт #{i}{}: план {}, статус {}, retry_after {}, сервисы {}, live {}",
-            if a["active"] == true { " [активный]" } else { "" },
-            short(&a["plan"]),
-            short(&a["status"]),
-            short(&a["retry_after"]),
-            short(&a["services"]),
-            short(&a["live_stats"]),
-        );
-    }
     let ha = &s.home_assistant;
     let _ = writeln!(
         out,
@@ -1019,7 +988,6 @@ pub(crate) struct ReportData {
     pub eleven_keys_count: usize,
     pub has_openai: bool,
     pub has_grok: bool,
-    pub has_chatgpt: bool,
     pub initial_audio: Value,
     pub plugins: Value,
     pub telemetry: Option<crate::telemetry::Point>,
@@ -1109,7 +1077,6 @@ pub(crate) fn render_report(data: &ReportData, extra_secrets: &[String]) -> Stri
     let _ = writeln!(out, "eleven_keys_count: {}", data.eleven_keys_count);
     let _ = writeln!(out, "has_openai: {}", data.has_openai);
     let _ = writeln!(out, "has_grok: {}", data.has_grok);
-    let _ = writeln!(out, "has_chatgpt: {}", data.has_chatgpt);
     let _ = writeln!(out);
 
     for (title, body) in &data.sections {
@@ -1303,7 +1270,6 @@ pub async fn report(State(app): State<App>) -> Response {
         eleven_keys_count: s.eleven_keys.len(),
         has_openai: !s.openai_key.trim().is_empty(),
         has_grok: !s.grok_key.trim().is_empty(),
-        has_chatgpt: crate::settings::has_all(&s.chatgpt, &["refresh", "account"]),
         initial_audio: app.engine.initial_audio_diag(),
         plugins: app.plugins.summary(),
         telemetry: app.telemetry.since(300).into_iter().last(),
@@ -1377,20 +1343,6 @@ mod tests {
         s.password_hash = "$2b$12$verysecrethashvalue".into();
         s.ha_bridge_token = "hab-secret-token-654321".into();
         s.home_assistant = json!({"url": "http://192.168.1.10:8123", "token": "ha-long-token-987654"});
-        s.chatgpt = json!({"email": "user@example.com", "refresh": "rt_secret_refresh_123"});
-        s.chatgpt_accounts.push(crate::chatgpt_accounts::Account {
-            id: "acc2".into(),
-            auth: json!({
-                "email": "backup@example.com",
-                "refresh": "rt_inactive_secret_456",
-                "access": "at_inactive_789",
-                "id_token": "idt_inactive_000"
-            }),
-            live: Default::default(),
-            status: String::new(),
-            retry_after: 0,
-            services: Default::default(),
-        });
         let extras = collect_secrets(&s);
 
         let sample = concat!(
@@ -1400,8 +1352,7 @@ mod tests {
             "auth Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.sig ",
             "Cookie: sid=topsecret; theme=dark\n",
             "openai sk-proj-secret123 grok xai-secret999 ",
-            "ha=ha-long-token-987654 hab=hab-secret-token-654321 email=user@example.com ",
-            "inactive=backup@example.com tok=rt_inactive_secret_456 acc=at_inactive_789 idt=idt_inactive_000 ",
+            "ha=ha-long-token-987654 hab=hab-secret-token-654321 ",
             "hash=$2b$12$verysecrethashvalue refresh_token=tok_xyz777"
         );
         let red = redact_secrets(sample, &extras);
@@ -1417,11 +1368,6 @@ mod tests {
             "xai-secret999",
             "ha-long-token-987654",
             "hab-secret-token-654321",
-            "user@example.com",
-            "backup@example.com",
-            "rt_inactive_secret_456",
-            "at_inactive_789",
-            "idt_inactive_000",
             "verysecrethashvalue",
             "tok_xyz777",
         ] {
@@ -1550,7 +1496,6 @@ mod tests {
             eleven_keys_count: 0,
             has_openai: true,
             has_grok: false,
-            has_chatgpt: false,
             initial_audio: json!({"status": "ok"}),
             plugins: json!({"installed": ["vpn"], "enabled": ["vpn"]}),
             telemetry: None,
@@ -1625,7 +1570,6 @@ openai: [REDACTED]"));
             eleven_keys_count: 0,
             has_openai: false,
             has_grok: false,
-            has_chatgpt: false,
             initial_audio: json!({}),
             plugins: json!({}),
             telemetry: None,

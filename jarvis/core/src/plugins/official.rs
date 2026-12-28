@@ -71,12 +71,8 @@ impl Official {
                         let mut stream = output_stream.lock().await;
                         return crate::multiroom::PluginOutput::route(&mut stream, params).await;
                     }
-                    if (manifest.id == "chatgpt" && method == "voice.event")
-                        || ((manifest.provides("youtube") || manifest.provides("music"))
-                            && matches!(
-                                method.as_str(),
-                                "music.state" | "music.play" | "music.related_end"
-                            ))
+                    if (manifest.provides("youtube") || manifest.provides("music"))
+                        && matches!(method.as_str(), "music.state" | "music.play" | "music.related_end")
                     {
                         (host.hooks.event)(&manifest, &method, params);
                         return Ok(Value::Null);

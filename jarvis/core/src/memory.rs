@@ -540,7 +540,7 @@ impl St {
 
     fn reset(&mut self) {
         self.timer += 1;
-        self.d.id = crate::chatgpt::new_id();
+        self.d.id = new_id();
         self.d.since = Timestamp::now().as_second();
         self.d.from = self.d.next;
         self.chat_turns = 0;
@@ -577,7 +577,7 @@ impl Memory {
         st.d.next = st.d.next.max(1);
         st.d.from = st.d.from.max(1);
         if st.d.id.is_empty() {
-            st.d.id = crate::chatgpt::new_id();
+            st.d.id = new_id();
             st.d.since = Timestamp::now().as_second();
             dirty = true;
         }
@@ -1634,6 +1634,13 @@ pub fn instructions(m: &Memory, chatgpt: bool) -> String {
     text
 }
 
+fn new_id() -> String {
+    let mut b = [0u8; 16];
+    let _ = getrandom::fill(&mut b);
+    let h = hex::encode(b);
+    format!("{}-{}-{}-{}-{}", &h[..8], &h[8..12], &h[12..16], &h[16..20], &h[20..])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1645,7 +1652,7 @@ mod tests {
 
     #[test]
     fn profile_scopes_keep_shared_chat_and_separate_history_after_restart() {
-        let dir = std::env::temp_dir().join(format!("jmem-profiles-{}", crate::chatgpt::new_id()));
+        let dir = std::env::temp_dir().join(format!("jmem-profiles-{}", new_id()));
         std::fs::create_dir_all(&dir).unwrap();
         let m = mem(&dir);
         m.add("Общее", "общий разговор");
@@ -1741,7 +1748,7 @@ mod tests {
 
     #[tokio::test]
     async fn compact_retries_timeout_and_only_advances_past_summarized_turns() {
-        let dir = std::env::temp_dir().join(format!("jmem-retry-{}", crate::chatgpt::new_id()));
+        let dir = std::env::temp_dir().join(format!("jmem-retry-{}", new_id()));
         std::fs::create_dir_all(&dir).unwrap();
         let m = mem(&dir);
         m.set_profile("- Живёт в Минске").unwrap();
@@ -1776,7 +1783,7 @@ mod tests {
 
     #[tokio::test]
     async fn long_history_retries_in_small_batches_and_keeps_unsent_turns() {
-        let dir = std::env::temp_dir().join(format!("jmem-long-{}", crate::chatgpt::new_id()));
+        let dir = std::env::temp_dir().join(format!("jmem-long-{}", new_id()));
         std::fs::create_dir_all(&dir).unwrap();
         let m = mem(&dir);
         for n in 1..=209 { m.add(&format!("turn-{n:03}"), "ok"); }
@@ -1798,7 +1805,7 @@ mod tests {
 
     #[tokio::test]
     async fn compact_bounds_retries_preserves_queue_and_respects_reset() {
-        let dir = std::env::temp_dir().join(format!("jmem-fail-{}", crate::chatgpt::new_id()));
+        let dir = std::env::temp_dir().join(format!("jmem-fail-{}", new_id()));
         std::fs::create_dir_all(&dir).unwrap();
         let m = mem(&dir);
         m.add("Вопрос", "Ответ");
@@ -1830,7 +1837,7 @@ mod tests {
 
     #[test]
     fn new_character_beats_old_answers_in_memory() {
-        let dir = std::env::temp_dir().join(format!("jmem-persona-{}", crate::chatgpt::new_id()));
+        let dir = std::env::temp_dir().join(format!("jmem-persona-{}", new_id()));
         std::fs::create_dir_all(&dir).unwrap();
         let m = mem(&dir);
         assert!(!instructions(&m, false).contains("характер"), "без истории напоминать не о чем");
@@ -1845,7 +1852,7 @@ mod tests {
 
     #[tokio::test]
     async fn every_timeout_in_a_row_makes_the_rest_longer() {
-        let dir = std::env::temp_dir().join(format!("jmem-rest-{}", crate::chatgpt::new_id()));
+        let dir = std::env::temp_dir().join(format!("jmem-rest-{}", new_id()));
         std::fs::create_dir_all(&dir).unwrap();
         let m = mem(&dir);
         for n in 0..12 { m.add(&format!("Вопрос {n}"), "Ответ"); }

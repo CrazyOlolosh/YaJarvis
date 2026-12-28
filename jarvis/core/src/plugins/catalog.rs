@@ -558,7 +558,6 @@ mod tests {
             assert!(official_url("index.json").ends_with("/main/plugins/index.json"));
         }
         let mixed = json!({"plugins": [
-            {"id": "chatgpt", "kind": "rust", "name": "ChatGPT"},
             {"id": "openai", "kind": "rust", "name": "OpenAI"},
             {"id": "gemini", "kind": "rust", "name": "Gemini"},
             {"id": "grok", "kind": "rust", "name": "Grok"},

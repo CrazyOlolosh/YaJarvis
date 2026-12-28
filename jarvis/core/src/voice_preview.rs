@@ -1,5 +1,5 @@
 use super::{
-    Engine, INTERRUPTED, Journal, Mode, Profile, Session, Settings, chatgpt, peak,
+    Engine, INTERRUPTED, Journal, Mode, Profile, Session, Settings, peak,
 };
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -252,7 +252,7 @@ impl Request {
         }
         let engine = match self.engine.as_str() {
             "live" => "openai".into(),
-            "openai" | "chatgpt" | "gemini" | "grok" | "eleven_realtime" => self.engine,
+            "openai" | "gemini" | "grok" | "eleven_realtime" => self.engine,
             _ => return Err("Выберите голосовой движок".into()),
         };
         let id = |s: &str| {
@@ -263,11 +263,7 @@ impl Request {
         if self.voice.is_empty() || !id(&self.voice) {
             return Err("Некорректный голос или модель".into());
         }
-        let voice = if engine == "chatgpt" {
-            chatgpt::voice(&self.voice).ok_or("Этот голос недоступен для подписки ChatGPT")?
-        } else {
-            self.voice
-        };
+        let voice = self.voice;
         // Русские голоса есть только у Gemini 4 — пробу ими делаем на ней, чтобы был слышен сам голос.
         let live_model = if engine == "gemini"
             && crate::gemini::is_catalog_voice(&voice)
@@ -480,40 +476,23 @@ impl Engine {
                 None,
             );
         }
-        match profile.engine.as_str() {
-            "chatgpt" => chatgpt::ChatGptSession::open(
-                &self.rt,
-                chatgpt::Open {
-                    dot_id: String::new(),
-                    speaker: None,
-                    host: self.host.clone(),
-                    voice: profile.voice,
-                    thread: serde_json::Value::Null,
-                    instructions: instructions.into(),
-                    brain: None,
-                    journal,
-                    memory: None,
-                    proxy: Some(self.proxy.clone()),
-                },
-            ),
-            _ => crate::cloud_voice::Voice::open_with(
-                &self.rt,
-                self.host.clone(),
-                None,
-                journal,
-                settings,
-                profile,
-                instructions.into(),
-                crate::cloud_voice::VoiceOptions {
-                    speaker: None,
-                    gemini_pool: Some(self.gemini_pool.clone()),
-                    store: if allow_failover { Some(self.store.clone()) } else { None },
-                    proxy: Some(self.proxy.clone()),
-                    allow_failover,
-                    eleven_fallbacks: Vec::new(),
-                },
-            ),
-        }
+        crate::cloud_voice::Voice::open_with(
+            &self.rt,
+            self.host.clone(),
+            None,
+            journal,
+            settings,
+            profile,
+            instructions.into(),
+            crate::cloud_voice::VoiceOptions {
+                speaker: None,
+                gemini_pool: Some(self.gemini_pool.clone()),
+                store: if allow_failover { Some(self.store.clone()) } else { None },
+                proxy: Some(self.proxy.clone()),
+                allow_failover,
+                eleven_fallbacks: Vec::new(),
+            },
+        )
     }
 
     fn play_preview(&self, sample: &Sample, cancelled: &impl Fn() -> bool) -> Result<(), String> {

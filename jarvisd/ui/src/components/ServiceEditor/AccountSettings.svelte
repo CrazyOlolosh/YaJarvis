@@ -1,6 +1,5 @@
 <script>
   import { icon, tip } from "#helpers/core.js";
-  import ChatGptAccount from "./ChatGptAccount.svelte";
   import YandexMusicAccount from "./YandexMusicAccount.svelte";
 
   let { id, state: snapshot, action, keydown } = $props();
@@ -25,32 +24,7 @@
   let youtubeCookies = $state("");
 </script>
 
-{#if id === "chatgpt"}
-  <div class="cg-accounts">
-    {#each account.accounts || [] as item, index (item.id)}
-      <ChatGptAccount {item} {index} {action} />
-    {/each}
-  </div>
-  <label class="f">
-    <span class="lbl">Автоматически переключать аккаунт</span>
-    <select id="cg-auto" value={String(Boolean(account.auto_switch))} onchange={action}>
-      <option value="true">Включено</option>
-      <option value="false">Выключено</option>
-    </select>
-  </label>
-  <p class="note">При подтверждённом лимите или недействительном входе пробовать следующий доступный аккаунт. Сетевая ошибка не переключает аккаунты. Порядок — как в списке.</p>
-  {#if login.code}
-    <ol class="how cn-steps">
-      <li>Откройте <a href={login.url} target="_blank" rel="noopener">{login.url?.replace("https://", "")}</a> и выберите нужный аккаунт ChatGPT.</li>
-      <li>Введите код: <b class="code-big">{login.code}</b></li>
-      <li>После входа аккаунт появится здесь. Уже добавленные сохранятся.</li>
-    </ol>
-  {:else}
-    {#if login.error}<p class="err">{login.error}</p>{/if}
-    <div class="row"><button type="button" class="btn primary" id="cg-in" onclick={action}>Добавить аккаунт</button></div>
-  {/if}
-  <p class="note">Повторный вход в тот же аккаунт обновляет его авторизацию. Переключение закрывает текущий разговор. Локальная память колонки общая; облачные сессии разделены по аккаунтам.</p>
-{:else if id === "youtube"}
+{#if id === "youtube"}
   {#if youtube.code}
     <div class="ycode">
       <span>Откройте <a href={youtube.url} target="_blank" rel="noopener">{youtube.url?.replace("https://", "")}</a> и введите</span>
@@ -259,7 +233,7 @@
 {/snippet}
 
 <style>
-.cg-accounts,.ym-accounts {display:grid;gap:8px;margin-bottom:18px}
+.ym-accounts {display:grid;gap:8px;margin-bottom:18px}
 .ym-link {margin-top:12px}
 .ym-link summary {cursor:pointer;margin-bottom:10px}
 </style>

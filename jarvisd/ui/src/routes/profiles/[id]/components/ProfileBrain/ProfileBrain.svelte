@@ -23,15 +23,13 @@
   let geminiAgentsLoaded = false;
   let classic = $derived(profile.engine === "classic");
   const spares = spareAssistants(S.profiles, original.id);
-  let subscription = $derived(profile.engine === "chatgpt" || (classic && profile.llm_engine === "chatgpt"));
-  let dotEnabled = $derived(profile.engine === "chatgpt" && profile.chatgpt_dot);
   let usesGemini = $derived(profile.engine === "gemini" || (classic && profile.llm_engine === "gemini"));
   let agentEnabled = $derived(usesGemini && Boolean(profile.gemini_agent));
-  let openAiModel = $derived(profile.engine === "openai" || profile.engine === "chatgpt" || (classic && usesOpenAiModel(profile.llm_engine)));
+  let openAiModel = $derived(profile.engine === "openai" || (classic && usesOpenAiModel(profile.llm_engine)));
   let sttKind = $derived(modelKind(profile.stt_engine));
   let ttsKind = $derived(modelKind(profile.tts_engine));
   let modelEfforts = $derived(S.model_efforts?.[draft.backend] || S.efforts || []);
-  let efforts = $derived(subscription ? modelEfforts.filter(key => key !== "none") : modelEfforts);
+  let efforts = $derived(modelEfforts);
   let effort = $derived(efforts.includes(requestedEffort) ? requestedEffort : efforts.includes("low") ? "low" : efforts[0] || "low");
   let geminiPoolById = $derived(
     Object.fromEntries((S.gemini_pool?.models || []).map((m) => [m.id, m]))
@@ -149,26 +147,6 @@
           options={[["", "Нет"], ...spares]} onchange={(fallback) => onedit({ fallback })} />
         <small class="meta">Ответит вместо этого, если у него лимит или сервис недоступен. Повторять вопрос не нужно. Когда лимит пройдёт, вернётся основной.</small>
       </div>
-    {/if}
-
-    {#if engineReady && profile.engine === "chatgpt"}
-      <div class="f">
-        <label for="p-chatgpt-call">Голосовой звонок</label>
-        <SettingSelect id="p-chatgpt-call" label="Голосовой звонок" value={dotEnabled ? "dot" : "live"}
-          options={[["live", "GPT-Live"], ["dot", "ChatGPT Dot"]]}
-          onchange={(choice) => onedit({ chatgpt_dot: choice === "dot" })} />
-      </div>
-      {#if dotEnabled}
-        <div class="f">
-          <label for="p-dot-id">ID Dot</label>
-          <input id="p-dot-id" autocomplete="off" spellcheck="false" maxlength="257" required
-            value={profile.chatgpt_dot_id?.trim() || ""} placeholder="Идентификатор вашего Dot"
-            oninput={event => onedit({ chatgpt_dot_id: event.currentTarget.value.trim() })} />
-          <small class="meta">Голос и инструкции звонка задаются в Dot. Если он недоступен, звонок завершится. Для местных команд и откликов используется голос из профиля.</small>
-        </div>
-      {:else}
-        <p class="note">GPT-Live ведёт разговор и распознаёт речь. Текстовая модель и настройка «Сколько думать» относятся к переписке и поручениям, например к поиску музыки.</p>
-      {/if}
     {/if}
 
     {#if engineReady && classic}
@@ -304,7 +282,7 @@
       {/if}
     {/if}
 
-    {#if engineReady && openAiModel && !dotEnabled}
+    {#if engineReady && openAiModel}
       <div class="f">
         <label for="p-model">Текстовая модель {@html tip("Чем умнее модель, тем дольше она думает. Для голосового помощника обычно хватает самой быстрой.")}</label>
         <select id="p-model" value={draft.backend} onchange={(e) => changeBackend(e.currentTarget.value)}>
@@ -316,12 +294,10 @@
         <SettingSelect id="p-effort" label="Сколько думать" value={effort} options={efforts.map(key => [key, effortLabels[key] || key])}
           onchange={(next) => { requestedEffort = next; onchange(); }} />
       </div>
-      {#if !subscription}
-        <div class="f">
-          <label for="p-priority">Приоритет {@html tip("Запросы обрабатываются в быстрой очереди OpenAI: ответ быстрее, но стоит дороже.")}</label>
-          <SettingSelect label="Приоритет" id="p-priority" value={profile.priority} onchange={(next) => onedit({ priority: next })} />
-        </div>
-      {/if}
+      <div class="f">
+        <label for="p-priority">Приоритет {@html tip("Запросы обрабатываются в быстрой очереди OpenAI: ответ быстрее, но стоит дороже.")}</label>
+        <SettingSelect label="Приоритет" id="p-priority" value={profile.priority} onchange={(next) => onedit({ priority: next })} />
+      </div>
     {/if}
     {#if engineReady && !classic && providers.text.length}
       <div class="f">

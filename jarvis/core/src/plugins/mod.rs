@@ -2408,7 +2408,7 @@ mod tests {
     #[tokio::test]
     async fn embedded_voice_providers_work_and_clean_legacy_plugins() {
         let dir = std::env::temp_dir().join(format!("jarvis-builtin-{}", crate::settings::rand_hex(6)));
-        for id in ["chatgpt", "gemini"] {
+        for id in ["openai", "gemini"] {
             let legacy = dir.join("plugins").join(id);
             std::fs::create_dir_all(&legacy).unwrap();
             std::fs::write(
@@ -2418,12 +2418,12 @@ mod tests {
             std::fs::write(legacy.join("plugin"), b"old-binary").unwrap();
         }
         let mut st = BTreeMap::new();
-        st.insert("chatgpt", PluginState { official: true, ..Default::default() });
+        st.insert("openai", PluginState { official: true, ..Default::default() });
         std::fs::write(dir.join("plugins.json"), serde_json::to_vec(&st).unwrap()).unwrap();
 
         let host = Host::new(dir.clone(), Hooks::default());
         host.load().await;
-        assert!(!dir.join("plugins/chatgpt").exists());
+        assert!(!dir.join("plugins/openai").exists());
         assert!(!dir.join("plugins/gemini").exists());
         assert!(host.list().is_empty());
 
@@ -2433,11 +2433,10 @@ mod tests {
             assert!(rt.is_service());
             assert!(host.official(id));
         }
-        assert_eq!(host.provider("chatgpt").unwrap().request("login.status", Value::Null, Duration::from_secs(2)).await.unwrap(), Value::Null);
         assert_eq!(host.summary()["builtin"], json!(modules::EMBEDDED_VOICE_IDS));
 
         let fake_zip = install::tests::make_zip(&[
-            ("plugin.json", r#"{"id":"chatgpt","name":"Old","version":"0.2.5","kind":"rust","category":"assistant","main":"plugin","api":1,"provides":["chatgpt"]}"#),
+            ("plugin.json", r#"{"id":"openai","name":"Old","version":"0.2.5","kind":"rust","category":"assistant","main":"plugin","api":1,"provides":["openai"]}"#),
             ("plugin", "stub"),
         ]);
         match host.install(&fake_zip, crate::DEFAULT_REPO, true).await {

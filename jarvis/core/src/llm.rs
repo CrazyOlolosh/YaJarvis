@@ -12,7 +12,7 @@ fn configured<'a>(s:&'a Settings,id:&str)->&'a str {
     }
 }
 
-pub const MEMORY_PROVIDERS: [&str; 3] = ["chatgpt", "gemini", "openai"];
+pub const MEMORY_PROVIDERS: [&str; 2] = ["gemini", "openai"];
 pub const GEMINI_TEXT_MODEL: &str = "gemini-3.8-flash";
 /// Запасная текстовая модель Gemini: лёгкая и обычно свободная, когда основная перегружена (#81).
 pub const GEMINI_TEXT_FALLBACK: &str = "gemini-3.5-flash-lite";
@@ -72,13 +72,19 @@ fn with_gemini_fallback(mut models: Vec<String>) -> Vec<String> {
     models
 }
 
-pub fn memory_available(host: &Host, settings: &Settings, provider: &str) -> bool {
-    let configured = if provider == "chatgpt" {
-        crate::chatgpt::signed_in(&settings.chatgpt)
-    } else {
-        !configured(settings, provider).is_empty()
+/// Уровни рассуждения, которые принимает модель (Sol 6.1 и Astra не знают "none").
+pub fn effort(model: &str, effort: &str) -> String {
+    let e = effort.trim().to_lowercase();
+    let allowed: &[&str] = match model.trim().to_lowercase().as_str() {
+        "gpt-6.3-astra" | "gpt-6.2-sol" | "gpt-6.2-astra" => &["low", "medium", "high", "xhigh", "max"],
+        "gpt-6.1-sol" | "gpt-6-astra" => &["low", "medium", "high"],
+        _ => &["none", "low", "medium", "high"],
     };
-    configured && host.provider(provider).is_ok()
+    if allowed.contains(&e.as_str()) { e } else { "low".into() }
+}
+
+pub fn memory_available(host: &Host, settings: &Settings, provider: &str) -> bool {
+    !configured(settings, provider).is_empty() && host.provider(provider).is_ok()
 }
 
 pub fn memory_candidates(host: &Host, settings: &Settings) -> Vec<&'static str> {
@@ -197,7 +203,7 @@ async fn ask_inner(host:&Host,s:&Settings,p:&Profile,instructions:&str,history:&
     if explicit == "local" {
         return Err("Локальный режим: текстовая модель отключена".into());
     }
-    if !explicit.is_empty() && !matches!(explicit, "openai" | "live" | "chatgpt" | "gemini" | "grok") {
+    if !explicit.is_empty() && !matches!(explicit, "openai" | "live" | "gemini" | "grok") {
         // В классическом профиле модель выбирает панель (пусто — модель из настроек плагина).
         // В живом режиме llm_model — это модель OpenAI для разговора, плагину её не передаём.
         let model = if p.is_classic() { p.llm_model.as_str() } else { "" };
@@ -205,15 +211,6 @@ async fn ask_inner(host:&Host,s:&Settings,p:&Profile,instructions:&str,history:&
     }
     let id = if !explicit.is_empty() {
         let id = if explicit == "live" { "openai" } else { explicit };
-        if id == "chatgpt" {
-            if !crate::chatgpt::signed_in(&s.chatgpt) {
-                return Err("Войдите в ChatGPT в «Подключениях»".into());
-            }
-            let auth = host.provider("chatgpt")?.request("auth.token", Value::Null, Duration::from_secs(20)).await?;
-            return crate::chatgpt::ask_codex_with_history_detail(host, auth, p, instructions, history, text, tools, defs)
-                .await
-                .map(|r| AskReply { text: r.text, close_dialog: r.close_dialog });
-        }
         if configured(s, id).is_empty() {
             return Err(match id {
                 "openai" => "Добавьте ключ OpenAI в «Подключениях»",
@@ -225,20 +222,8 @@ async fn ask_inner(host:&Host,s:&Settings,p:&Profile,instructions:&str,history:&
         id
     } else {
         let preferred=if ["openai","live",""].contains(&p.engine.as_str()){"openai"}else{p.engine.as_str()};
-        if preferred=="chatgpt" && crate::chatgpt::signed_in(&s.chatgpt){
-            let auth=host.provider("chatgpt")?.request("auth.token",Value::Null,Duration::from_secs(20)).await?;
-            return crate::chatgpt::ask_codex_with_history_detail(host,auth,p,instructions,history,text,tools,defs)
-                .await
-                .map(|r| AskReply { text: r.text, close_dialog: r.close_dialog });
-        }
-        let id=if !configured(s,preferred).is_empty(){preferred}else{["openai","gemini","grok"].into_iter().find(|id|!configured(s,id).is_empty()).unwrap_or("chatgpt")};
-        if id=="chatgpt" {
-            if !crate::chatgpt::signed_in(&s.chatgpt){return Err("Добавьте API-ключ или войдите в ChatGPT в «Подключениях»".into());}
-            let auth=host.provider(id)?.request("auth.token",Value::Null,Duration::from_secs(20)).await?;
-            return crate::chatgpt::ask_codex_with_history_detail(host,auth,p,instructions,history,text,tools,defs)
-                .await
-                .map(|r| AskReply { text: r.text, close_dialog: r.close_dialog });
-        }
+        let id=if !configured(s,preferred).is_empty(){preferred}else{["openai","gemini","grok"].into_iter().find(|id|!configured(s,id).is_empty()).unwrap_or("")};
+        if id.is_empty(){return Err("Добавьте API-ключ в «Подключениях»".into());}
         id
     };
     if id == "gemini" && !p.gemini_agent_id.trim().is_empty() && tools.is_some() {
@@ -272,7 +257,7 @@ async fn ask_inner(host:&Host,s:&Settings,p:&Profile,instructions:&str,history:&
         let mut body=match id {
             "gemini" => crate::gemini::text_body(&contents, instructions, &defs, p.web_search),
             "grok"=>{let tools:Vec<_>=defs.iter().filter(|d|d["type"]=="function").map(|d|json!({"type":"function","function":{"name":d["name"],"description":d["description"],"parameters":d["parameters"]}})).collect();let mut body=json!({"model":model,"messages":messages,"stream":false});if !tools.is_empty(){body["tools"]=tools.into();}body},
-            _=>{let mut tools=defs.clone();if p.web_search{tools.push(json!({"type":"web_search"}));}json!({"model":model,"instructions":instructions,"input":input,"tools":tools,"reasoning":{"effort":crate::chatgpt::effort(model,&p.effort)},"store":false,"stream":false})},
+            _=>{let mut tools=defs.clone();if p.web_search{tools.push(json!({"type":"web_search"}));}json!({"model":model,"instructions":instructions,"input":input,"tools":tools,"reasoning":{"effort":effort(model,&p.effort)},"store":false,"stream":false})},
         };
         let response = if id == "gemini" {
             let tz = jiff::tz::TimeZone::get(&s.timezone).unwrap_or(jiff::tz::TimeZone::UTC);

@@ -10,7 +10,7 @@ use jarvis_dsp::echo::{CaptureStats, VoiceProcessor};
 use crate::{
     alice,
     audio::{Mic, Player},
-    chatgpt, fastcmd,
+    fastcmd,
     journal::Journal,
     led::{Leds, Mode},
     plugins::Host,
@@ -1153,14 +1153,12 @@ pub fn key_missing(host: &Host, s: &Settings, engine: &str) -> String {
         return format!("Установите и включите плагин «{id}» в «Подключениях»");
     }
     match engine {
-        "chatgpt" if !chatgpt::signed_in(&s.chatgpt) => "не выполнен вход в ChatGPT — войдите в «Подключениях»".into(),
-        "chatgpt" => chatgpt::voice_limit().unwrap_or_default(),
         "live" | "openai" => if s.openai_key.is_empty(){"Добавьте ключ OpenAI в «Подключениях»".into()}else{String::new()},
         "gemini" => if s.gemini_key.is_empty() && s.gemini_keys.is_empty(){"Добавьте ключ Gemini в «Подключениях»".into()}else{String::new()},
         "grok" => if s.grok_key.is_empty(){"Добавьте ключ Grok в «Подключениях»".into()}else{String::new()},
         "elevenlabs"|"eleven_realtime"=>if s.elevenlabs_key.is_empty(){"Добавьте ключ ElevenLabs в «Подключениях»".into()}else{String::new()},
         id if !crate::plugin_voice::RESERVED.contains(&id) && host.supports_realtime(id) => String::new(),
-        other => format!("движок «{other}» ещё не перенесён в новое ядро — выберите ассистента на ChatGPT"),
+        other => format!("движок «{other}» ещё не перенесён в новое ядро — выберите другого ассистента"),
     }
 }
 
@@ -1210,21 +1208,11 @@ pub fn llm_missing(host: &Host, s: &Settings, p: &Profile) -> String {
         "" => {
             let any = (host.provider("openai").is_ok() && !s.openai_key.is_empty())
                 || (host.provider("gemini").is_ok() && (!s.gemini_key.is_empty() || !s.gemini_keys.is_empty()))
-                || (host.provider("grok").is_ok() && !s.grok_key.is_empty())
-                || (host.provider("chatgpt").is_ok() && chatgpt::signed_in(&s.chatgpt));
+                || (host.provider("grok").is_ok() && !s.grok_key.is_empty());
             if any {
                 String::new()
             } else {
-                "Добавьте API-ключ или войдите в ChatGPT в «Подключениях»".into()
-            }
-        }
-        "chatgpt" => {
-            if host.provider("chatgpt").is_err() {
-                "Установите и включите плагин «chatgpt» в «Подключениях»".into()
-            } else if !chatgpt::signed_in(&s.chatgpt) {
-                "не выполнен вход в ChatGPT — войдите в «Подключениях»".into()
-            } else {
-                String::new()
+                "Добавьте API-ключ в «Подключениях»".into()
             }
         }
         id @ ("openai" | "live" | "gemini" | "grok") => key_missing(host, s, id),
@@ -3204,7 +3192,6 @@ impl Engine {
         if use_default_prompt || p.prompt == "jarvis" || p.prompt == "bro" {
             text = text.replacen("Ты — Джарвис", &format!("Ты — «{phrase}»"), 1);
         }
-        let persona = text.clone();
         let n = lang_name(&s.language);
         if !n.is_empty() {
             text += &format!(
@@ -3232,7 +3219,7 @@ impl Engine {
         if include_memory {
             match &self.tools.memory {
                 Some(m) => text += &crate::memory::instructions(
-                    &m.scoped(s.memory.separate.then_some(p.id.as_str())), p.engine == "chatgpt"),
+                    &m.scoped(s.memory.separate.then_some(p.id.as_str())), false),
                 None => {
                     let h = self.journal.history();
                     if !h.is_empty() {
@@ -3242,69 +3229,7 @@ impl Engine {
                 }
             }
         }
-        if p.engine == "chatgpt" && self.tools.memory.is_some() {
-            // напоминание после истории: в длинном чате модель иначе сползает в обычный стиль ChatGPT
-            let persona = persona.trim();
-            let persona = if persona.chars().count() > 2500 { format!("{}…", persona.chars().take(2500).collect::<String>()) } else { persona.to_owned() };
-            let sched_hint = if s.native_timers || s.standalone_no_alice {
-                "таймеры, будильники, напоминания и Bluetooth выполняет сам Джарвис локально через schedule и bluetooth"
-            } else {
-                "таймеры и будильники ставит Алиса на этой же колонке, так что не говори, что не умеешь"
-            };
-            text += &format!(
-                "\n\nГлавное, не забывай: ты — голосовой ассистент «{phrase}» внутри умной колонки Яндекс Станция у хозяина дома, \
-а не ChatGPT в приложении. Говоришь вслух, коротко, своим характером. Что делать на колонке (музыка, YouTube, свет, \
-поиск, погода, таймеры, будильники, напоминания) — передаёшь бэкенду, он делает: {sched_hint}. Твой характер:\n{persona}"
-            );
-        }
         text + rules::SPEAKER_CONTENT_RULES + rules::SPEAKER_WAIT_RULES + &rules::identity(phrase)
-    }
-
-    fn voice_instructions(&self, s: &Settings, p: &Profile) -> String {
-        self.voice_instructions_with_wake(s, p, &self.listener.phrase())
-    }
-
-    fn voice_instructions_with_wake(&self, s: &Settings, p: &Profile, phrase: &str) -> String {
-        let mut out = self.instructions_with_wake(s, p, phrase);
-        if crate::multiroom::house::linked(){
-            out.push_str("\nКоманды «передай Маше», «позвони Паше», таймеры и напоминания для другой колонки выполняет локально Джарвис. Не делегируй их и не сообщай об успехе сам. Telegram используй для отправки только по прямой просьбе именно про Telegram.");
-        }
-        if p.engine == "chatgpt" && !p.is_classic() {
-            if crate::hardware::has_battery() {
-                out.push_str("\nВопросы о твоём заряде, батарее, аккумуляторе колонки или подключении питания делегируй бэкенду. Он умеет читать заряд. Дождись ответа, не угадывай проценты.");
-            }
-            out += rules::CHATGPT_LIVE_DELEGATION_RULES;
-        }
-        out
-    }
-
-    /// Кто думает и управляет домом, когда голосовая модель передаёт задачу: модель подписки ChatGPT.
-    fn brain(&self, p: &Profile) -> chatgpt::Brain {
-        let (host, tools, p) = (self.host.clone(), self.tools.clone(), p.clone());
-        Arc::new(move |task: String| {
-            let (host, tools, p) = (host.clone(), tools.clone(), p.clone());
-            Box::pin(async move {
-                // вход и подготовка дома параллельно; инструменты зависят от загруженного каталога
-                let t0 = Instant::now();
-                let ((ctx, defs), auth) = tokio::join!(tools.prepare(), async {
-                    host.provider("chatgpt")?.request("auth.token", serde_json::Value::Null, Duration::from_secs(20)).await
-                });
-                log::info!("бэкенд: контекст и инструменты за {:.2} с", t0.elapsed().as_secs_f64());
-                let instr = format!("{}{ctx}", rules::BACKEND_RULES);
-                chatgpt::ask_codex_with_history_detail(&host, auth?, &p, &instr, &[], &task, Some(&tools), defs).await
-            })
-        })
-    }
-
-    fn chat_thread(&self, scope: Option<&str>) -> String {
-        if let Some(m) = &self.tools.memory {
-            return m.scoped(scope).thread();
-        }
-        std::fs::read(self.data.join("chatgpt-chat.json"))
-            .ok()
-            .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
-            .and_then(|v| v.get("id").and_then(|x| x.as_str()).map(String::from))
-            .unwrap_or_default()
     }
 
     /// Открыть разговор с моделью тем движком, который выбран у ассистента.
@@ -3331,7 +3256,7 @@ impl Engine {
                 speaker,
             );
         }
-        if ["", "live", "openai", "gemini", "grok", "eleven_realtime"].contains(&p.engine.as_str()) {
+        if crate::plugin_voice::RESERVED.contains(&p.engine.as_str()) {
             let eleven_fallbacks = if p.engine == "eleven_realtime" {
                 vec![
                     (
@@ -3364,36 +3289,18 @@ impl Engine {
                 },
             );
         }
-        if !crate::plugin_voice::RESERVED.contains(&p.engine.as_str()) {
-            return crate::plugin_voice::PluginVoice::open(
-                &self.rt,
-                crate::plugin_voice::Open {
-                    host: self.host.clone(),
-                    plugin: p.engine.clone(),
-                    tools: self.tools.clone(),
-                    journal: self.journal.clone(),
-                    instructions: self.instructions_with_wake(s, p, phrase),
-                    voice: p.voice.clone(),
-                    model: p.live_model.clone(),
-                    language: "ru".into(),
-                    speaker,
-                },
-            );
-        }
-        let dot = p.engine == "chatgpt" && !p.chatgpt_dot_id.is_empty();
-        chatgpt::ChatGptSession::open(
+        crate::plugin_voice::PluginVoice::open(
             &self.rt,
-            chatgpt::Open {
-                dot_id: if dot { p.chatgpt_dot_id.clone() } else { String::new() },
-                speaker,
+            crate::plugin_voice::Open {
                 host: self.host.clone(),
-                voice: p.voice.clone(),
-                thread: if dot { serde_json::Value::Null } else { self.chat_thread(s.memory.separate.then_some(p.id.as_str())).into() },
-                instructions: if dot { String::new() } else { self.voice_instructions_with_wake(s, p, phrase) },
-                brain: (!dot).then(|| self.brain(p)),
+                plugin: p.engine.clone(),
+                tools: self.tools.clone(),
                 journal: self.journal.clone(),
-                memory: self.tools.memory.as_ref().map(|m| m.scoped(s.memory.separate.then_some(p.id.as_str()))),
-                proxy: Some(self.proxy.clone()),
+                instructions: self.instructions_with_wake(s, p, phrase),
+                voice: p.voice.clone(),
+                model: p.live_model.clone(),
+                language: "ru".into(),
+                speaker,
             },
         )
     }
@@ -4343,7 +4250,6 @@ impl Engine {
                 return Err(None);
             }
             let ready_timeout = match p.engine.as_str() {
-                "chatgpt" => crate::chatgpt::READY_TIMEOUT,
                 id if !crate::plugin_voice::RESERVED.contains(&id) => crate::plugin_voice::READY_TIMEOUT,
                 "gemini" | "eleven_realtime" => Duration::from_secs(25),
                 _ => Duration::from_secs(12),
@@ -4469,13 +4375,7 @@ impl Engine {
                         if !self.player.playing() && is_loud {
                             let _ = self.start_voice(&*x); // после перебивания плеер был остановлен
                         }
-                        // Only the subscription RTC clock emits silence while idle.
-                        // Other providers can deliver a whole sentence in a burst.
-                        let written = if p.engine == "chatgpt" && !p.is_classic() {
-                            self.player.write_rtc(&pcm, is_loud && !speaking)
-                        } else {
-                            self.player.write(&pcm).map(|()| true)
-                        };
+                        let written = self.player.write(&pcm).map(|()| true);
                         if let Err(reason) = written && is_loud && !output_error {
                             log::warn!("динамик: не удалось передать голос в плеер — {reason}");
                             output_error = true;
@@ -5330,7 +5230,7 @@ impl Engine {
                 f32::from_bits(self.input_bg_bits.load(Ordering::Relaxed)),
                 None,
             )
-        } else if ["", "live", "openai", "gemini", "grok", "eleven_realtime"].contains(&p.engine.as_str()) {
+        } else {
             crate::cloud_voice::Voice::open_with(
                 &self.rt,
                 self.host.clone(),
@@ -5346,22 +5246,6 @@ impl Engine {
                     allow_failover: true,
                     eleven_fallbacks: Vec::new(),
                     speaker: None,
-                },
-            )
-        } else {
-            chatgpt::ChatGptSession::open(
-                &self.rt,
-                chatgpt::Open {
-                    dot_id: String::new(),
-                    speaker: None,
-                    host: self.host.clone(),
-                    voice: p.voice.clone(),
-                    thread: serde_json::Value::Null,
-                    instructions: instructions.into(),
-                    brain: None,
-                    journal: Arc::new(Journal::default()),
-                    memory: None,
-                    proxy: Some(self.proxy.clone()),
                 },
             )
         }
@@ -8747,37 +8631,6 @@ end}"#).unwrap();
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    #[tokio::test]
-    async fn instructions_append_delegation_rule_only_for_chatgpt_live() {
-        let dir = std::env::temp_dir().join(format!("jarvis-instr-{}", crate::settings::rand_hex(6)));
-        std::fs::create_dir_all(&dir).unwrap();
-        let engine = new_test_engine(&dir);
-        let s = engine.store.get();
-
-        let chatgpt_live = crate::settings::Profile {
-            engine: "chatgpt".into(),
-            mode: "live".into(),
-            ..Default::default()
-        };
-        let chatgpt_classic = crate::settings::Profile {
-            engine: "chatgpt".into(),
-            mode: "classic".into(),
-            ..Default::default()
-        };
-        let gemini_live = crate::settings::Profile {
-            engine: "gemini".into(),
-            mode: "live".into(),
-            ..Default::default()
-        };
-
-        let cg_voice = engine.voice_instructions(&s, &chatgpt_live);
-        assert!(cg_voice.ends_with(crate::rules::CHATGPT_LIVE_DELEGATION_RULES));
-        assert!(!engine.instructions(&s, &chatgpt_live).contains("через delegation"));
-        assert!(!engine.voice_instructions(&s, &chatgpt_classic).contains("через delegation"));
-        assert!(!engine.voice_instructions(&s, &gemini_live).contains("через delegation"));
-
-        let _ = std::fs::remove_dir_all(dir);
-    }
 
     #[test]
     fn spot_volume_is_ignored_while_model_speaks_after_wake_window() {

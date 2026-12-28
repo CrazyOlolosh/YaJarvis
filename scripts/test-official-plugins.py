@@ -96,7 +96,7 @@ def lifecycle(data, ids):
     assert not state["settings"]["onboarded"] and not state["settings"]["wake_training"]
     plugins_summary = request("/api/plugins")
     assert not plugins_summary["installed"]
-    assert set(state["plugins"].get("builtin", [])) == {"chatgpt", "openai", "gemini", "grok", "elevenlabs"}, state["plugins"]
+    assert set(state["plugins"].get("builtin", [])) == {"openai", "gemini", "grok", "elevenlabs"}, state["plugins"]
     profile, = state["profiles"]
     assert profile["engine"] == "" and profile["voice"] == ""
     assert request("/api/profile", "PUT", {**profile, "name": "Jarvis"})["ok"]

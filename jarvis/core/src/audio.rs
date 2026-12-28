@@ -687,27 +687,6 @@ impl Player {
         Ok(())
     }
 
-    /// ChatGPT sends a clocked track including continuous Opus silence between
-    /// replies. Keep only a short lead on the device clock. A skipped frame
-    /// must not extend the echo guard or the "speaking" animation.
-    pub fn write_rtc(&self, pcm: &[i16], onset: bool) -> Result<bool, &'static str> {
-        {
-            let mut cur = self.cur.lock().unwrap();
-            let p = cur.as_mut().ok_or("плеер не запущен")?;
-            let queued = p.queued.load(Ordering::Acquire);
-            let delay_ms = queued.saturating_mul(1000) / p.out_bps;
-            if onset {
-                log::info!("ChatGPT: очередь перед динамиком {delay_ms} мс, сокращено пауз {:.0} мс", p.skipped * 1000.0);
-                p.skipped = 0.0;
-            }
-            if skip_rtc_pause(delay_ms, pcm) {
-                p.skipped += pcm.len() as f64 / p.in_rate as f64;
-                return Ok(false);
-            }
-        }
-        self.write(pcm).map(|()| true)
-    }
-
     /// Синхронный поток интеркома. Для ответа модели, пришедшего с опережением,
     /// используем write — паузы и тихие согласные являются частью ответа.
     pub fn write_live(&self, pcm: &[i16]) -> Result<(), &'static str> {
@@ -988,13 +967,6 @@ fn pump(
     Ok(())
 }
 
-/// Тихий кусок (пауза между словами/фразами) — его можно выкинуть, догоняя отставание.
-fn skip_rtc_pause(delay_ms: usize, pcm: &[i16]) -> bool {
-    // Much stricter than the intercom threshold. Never discard an entire
-    // mixed speech/silence packet or retime burst-based TTS providers.
-    delay_ms >= 100 && !pcm.is_empty() && pcm.iter().all(|v| v.unsigned_abs() < 96)
-}
-
 fn quiet_chunk(pcm: &[i16]) -> bool {
     !pcm.is_empty() && pcm.iter().all(|v| v.unsigned_abs() < 300)
 }
@@ -1260,27 +1232,6 @@ mod tests {
         drop(r);
         player.take_render(&mut out);
         assert!(out.is_empty());
-    }
-
-    #[test]
-    fn rtc_clock_drift_is_bounded_and_quiet_consonants_survive() {
-        let mut queued = 0usize;
-        let mut spoken = 0;
-        // Six minutes. A slow sink loses 1 ms every frame, with a large
-        // scheduling stall at each turn boundary.
-        for n in 0..18_000 {
-            let frame = if n % 150 < 100 { [0, -100, 25] } else { [1, 0, -1] };
-            if n % 150 == 100 { queued += 350; }
-            if !super::skip_rtc_pause(queued, &frame) {
-                queued += 20;
-                if frame[1] == -100 { spoken += 1; }
-            }
-            queued = queued.saturating_sub(19);
-            if n % 150 == 149 { assert!(queued < 120, "{queued}"); }
-        }
-        assert_eq!(spoken, 12_000);
-        assert!(!super::skip_rtc_pause(5000, &[0, i16::MIN]));
-        assert!(!super::skip_rtc_pause(40, &[0; 320]));
     }
 
     #[test]

@@ -8,7 +8,7 @@
   let { service, state: snapshot, refresh } = $props();
   let id = $derived(service.id);
   let multipleKeys = $derived((id === "gemini" && snapshot.gemini_keys?.length > 1) || (id === "elevenlabs" && snapshot.eleven_keys?.length > 1));
-  let logout = $derived({ chatgpt: "cg-out", smartlife: "sl-out", xiaomi: "xm-out", youtube: "ya-out" }[id]);
+  let logout = $derived({ smartlife: "sl-out", xiaomi: "xm-out", youtube: "ya-out" }[id]);
   let body = $state();
   let homeAssistant = $state();
   function action(event) {
@@ -48,7 +48,7 @@
   </div>
 {:else if id === "homeassistant" && service.on}
   {@render drop("ha-disconnect", "Отключить", (event) => homeAssistant.disconnect(event))}
-{:else if id !== "chatgpt" && logout && (id === "youtube" ? snapshot.youtube?.account?.signed_in : snapshot[id]?.signed_in)}
+{:else if logout && (id === "youtube" ? snapshot.youtube?.account?.signed_in : snapshot[id]?.signed_in)}
   {@render drop(logout, "Выйти")}
 {:else if id === "youtube" && snapshot.youtube?.set}
   {@render drop("yt-clear", "Убрать куки")}

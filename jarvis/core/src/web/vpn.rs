@@ -21,14 +21,6 @@ struct Probe {
 
 fn select_probes(s: &Settings, youtube_available: bool) -> Vec<Probe> {
     let mut probes = Vec::new();
-    if crate::chatgpt::signed_in(&s.chatgpt) {
-        probes.push(Probe {
-            id: "chatgpt",
-            route_svc: "chatgpt",
-            url: "https://auth.openai.com/.well-known/openid-configuration".into(),
-            header: None,
-        });
-    }
     if !s.openai_key.is_empty() {
         probes.push(Probe {
             id: "openai",
@@ -282,11 +274,10 @@ mod tests {
         assert_eq!(vpn_only[0].id, "vpn");
         assert_eq!(vpn_only[0].route_svc, "");
 
-        s.chatgpt = json!({"refresh": "rt", "account": "acc"});
         s.gemini_key = "gem-key".into();
         let partial = select_probes(&s, true);
         let partial_ids: Vec<_> = partial.iter().map(|p| p.id).collect();
-        assert_eq!(partial_ids, vec!["chatgpt", "gemini", "youtube"]);
+        assert_eq!(partial_ids, vec!["gemini", "youtube"]);
         assert!(!partial_ids.contains(&"openai"));
 
         s.openai_key = "oa-key".into();
@@ -296,7 +287,7 @@ mod tests {
         let all_ids: Vec<_> = all.iter().map(|p| p.id).collect();
         assert_eq!(
             all_ids,
-            vec!["chatgpt", "openai", "gemini", "grok", "elevenlabs", "youtube"]
+            vec!["openai", "gemini", "grok", "elevenlabs", "youtube"]
         );
     }
 

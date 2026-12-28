@@ -275,9 +275,6 @@ pub struct Profile {
     pub color: i64,
     pub mode: String,
     pub engine: String,
-    /// Пустое значение сохраняет обычный GPT-Live у существующих профилей.
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub chatgpt_dot_id: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub gemini_agent_id: String,
     pub live_model: String,
@@ -413,7 +410,7 @@ impl Profile {
     pub fn effective_llm_model(&self) -> &str {
         if !self.llm_model.is_empty() {
             &self.llm_model
-        } else if matches!(self.effective_llm_engine(), "" | "openai" | "chatgpt" | "gemini" | "grok" | "local") {
+        } else if matches!(self.effective_llm_engine(), "" | "openai" | "gemini" | "grok" | "local") {
             &self.backend_model
         } else {
             // Текстовая модель плагина: пусто — плагин берёт модель из своих настроек.
@@ -461,7 +458,7 @@ impl Profile {
         // Модель OpenAI подставляем только встроенным движкам. Текстовому плагину пустая
         // llm_model означает «модель из настроек плагина», а не backend_model.
         let engine = self.effective_llm_engine().to_string();
-        if matches!(engine.as_str(), "" | "openai" | "chatgpt") {
+        if matches!(engine.as_str(), "" | "openai") {
             if self.llm_model.is_empty() {
                 self.llm_model = self.backend_model.clone();
             }
@@ -647,10 +644,6 @@ pub struct Settings {
     #[serde(deserialize_with = "nd")]
     pub gemini_keys: Vec<String>,
     pub grok_key: String,
-    pub chatgpt: Value,
-    pub chatgpt_accounts: Vec<crate::chatgpt_accounts::Account>,
-    pub chatgpt_active: String,
-    pub chatgpt_auto_switch: bool,
     pub xiaomi: Value,
     pub tuya: Value,
     pub elevenlabs_key: String,
@@ -840,8 +833,6 @@ impl Default for Settings {
             gemini_key: String::new(),
             gemini_keys: vec![],
             grok_key: String::new(),
-            chatgpt: Value::Object(Map::new()),
-            chatgpt_accounts: vec![], chatgpt_active: String::new(), chatgpt_auto_switch: false,
             xiaomi: Value::Object(Map::new()),
             tuya: Value::Object(Map::new()),
             elevenlabs_key: String::new(),
@@ -1001,7 +992,7 @@ impl Settings {
     /// Если у активного профиля ещё не выбран голосовой движок, выбрать только что подключённый.
     pub fn auto_select_engine(&mut self, service: &str) {
         let engine = match service {
-            "chatgpt" | "openai" | "gemini" | "grok" => service,
+            "openai" | "gemini" | "grok" => service,
             "elevenlabs" => "eleven_realtime",
             _ => return,
         };
@@ -1501,8 +1492,41 @@ impl Store {
 pub const MIC_BOOST_DB: (i64, i64) = (5, 24);
 pub const MIC_GAIN_DB: (i64, i64) = (0, 42);
 
+/// ChatGPT по подписке вырезан: такие ассистенты переезжают на движок, для которого есть ключ.
+fn drop_chatgpt(s: &mut Settings) -> bool {
+    let engine = if !s.gemini_key.is_empty() || !s.gemini_keys.is_empty() {
+        "gemini"
+    } else if !s.openai_key.is_empty() {
+        "openai"
+    } else if !s.grok_key.is_empty() {
+        "grok"
+    } else {
+        "gemini"
+    };
+    let mut dirty = false;
+    for p in &mut s.profiles {
+        if p.engine == "chatgpt" {
+            p.engine = engine.into();
+            p.voice.clear();
+            p.live_model.clear();
+            dirty = true;
+        }
+        if p.llm_engine == "chatgpt" {
+            p.llm_engine.clear();
+            p.llm_model.clear();
+            dirty = true;
+        }
+    }
+    if s.memory.provider == "chatgpt" {
+        s.memory.provider.clear();
+        s.memory.model.clear();
+        dirty = true;
+    }
+    dirty
+}
+
 fn migrate(s: &mut Settings) -> bool {
-    let mut dirty = crate::chatgpt_accounts::ensure(s);
+    let mut dirty = drop_chatgpt(s);
     let boost = s.mic_boost_db.clamp(MIC_BOOST_DB.0, MIC_BOOST_DB.1);
     if boost != s.mic_boost_db {
         s.mic_boost_db = boost;
@@ -1658,13 +1682,25 @@ mod tests {
     }
 
     #[test]
+    fn chatgpt_profiles_move_to_an_engine_with_a_key() {
+        let mut s = Settings::default();
+        s.openai_key = "k".into();
+        s.memory.provider = "chatgpt".into();
+        s.profiles = vec![Profile { engine: "chatgpt".into(), mode: "live".into(), voice: "cove".into(), ..Default::default() }];
+        assert!(drop_chatgpt(&mut s));
+        assert_eq!((s.profiles[0].engine.as_str(), s.profiles[0].voice.as_str()), ("openai", ""));
+        assert!(s.memory.provider.is_empty());
+        assert!(!drop_chatgpt(&mut s));
+    }
+
+    #[test]
     fn gemini4_added_once_in_front() {
         let mut s = Settings::default();
         s.profiles = vec![
             Profile { engine: "gemini".into(), mode: "live".into(), live_model: "gemini-3.8-live".into(),
                 gemini_models: vec!["gemini-3.8-live".into(), "gemini-3.1-flash-live-preview".into()], ..Default::default() },
             Profile { engine: "gemini".into(), mode: "live".into(), live_model: "gemini-3.8-live".into(), ..Default::default() },
-            Profile { engine: "chatgpt".into(), mode: "live".into(), ..Default::default() },
+            Profile { engine: "openai".into(), mode: "live".into(), ..Default::default() },
         ];
         assert!(migrate(&mut s));
         assert_eq!(s.profiles[0].gemini_models, ["gemini-4-live", "gemini-3.8-live", "gemini-3.1-flash-live-preview"]);

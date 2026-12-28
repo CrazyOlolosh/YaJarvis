@@ -1,7 +1,7 @@
 import { isClassicProfile, profileWakeWords, voiceEnabled } from "#state/panelState.js";
 
-export const builtInLlm = ["", "openai", "chatgpt", "gemini", "grok", "local"];
-export const usesOpenAiModel = (engine) => ["", "openai", "chatgpt"].includes(engine);
+export const builtInLlm = ["", "openai", "gemini", "grok", "local"];
+export const usesOpenAiModel = (engine) => ["", "openai"].includes(engine);
 
 /** Плагин-провайдер, который отдал списку моделей (select-настройка `model` / `stt_model`). */
 export const pluginModels = (plugins, engine) =>
@@ -16,7 +16,6 @@ export function createProfile(base, state) {
     id: "", name: "", color: state.profiles.length % 6 + 1, mode: "live", engine: "", voice: "",
     effort: "low", priority: true, web_search: true, idle_s: 8, stt_silence_s: 0.7, prompt: state.prompts[0]?.id || "",
   });
-  profile.chatgpt_dot = Boolean(profile.chatgpt_dot_id);
   profile.gemini_agent = Boolean(profile.gemini_agent_id);
   profile.wake_words = profileWakeWords(profile);
   delete profile.wake_word;
@@ -70,10 +69,6 @@ export function profilePayload(profile, models) {
   };
   delete payload.wake_word;
   payload.fallback = profile.fallback || "";
-  if (profile.engine !== "chatgpt") delete payload.chatgpt_dot_id;
-  else if (!profile.chatgpt_dot) delete payload.chatgpt_dot_id;
-  else payload.chatgpt_dot_id = (profile.chatgpt_dot_id || "").trim();
-  delete payload.chatgpt_dot;
   const usesGemini = profile.engine === "gemini" || (profile.engine === "classic" && profile.llm_engine === "gemini");
   if (!usesGemini || !profile.gemini_agent) delete payload.gemini_agent_id;
   else payload.gemini_agent_id = (profile.gemini_agent_id || "").trim();

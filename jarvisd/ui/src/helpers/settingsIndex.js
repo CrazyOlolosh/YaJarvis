@@ -55,7 +55,6 @@ export const settingsIndex = [
   ["Умный дом и музыка", "/speaker#system", "home assistant яндекс xiaomi smart life"],
   ["Запоминать разговоры", "/memory", "память история"],
   ["Стереть всю память", "/memory", "забыть удалить"],
-  ["Подписка ChatGPT", "/connections", "войти аккаунт"],
   ["OpenAI", "/connections", "ключ api"],
   ["Google Gemini", "/connections", "ключ api"],
   ["xAI Grok", "/connections", "ключ api"],

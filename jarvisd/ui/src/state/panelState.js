@@ -26,7 +26,6 @@ export async function reload(signal) {
   state.security ||= [];
   state.gemini_models ||= [];
   state.gemini_voice_groups ||= [];
-  state.chatgpt_voice_groups ||= [];
   state.grok_voice_groups ||= [];
   state.chatgpt ||= {};
   state.sys ||= {};
@@ -151,7 +150,7 @@ export function readOrb() {
 // ---------------------------------------------------------------- сайдбар
 export const avatar = (p, big = false) => `<span class="av c${p.color || 1}${big ? " big" : ""}">${esc((p.name || "?").trim()[0] || "?")}</span>`;
 export const voiceName = (id) => (S.live_voices.find((v) => v.id === id)?.name) || id || "cedar";
-const BUILTIN_VOICE = ["chatgpt", "openai", "gemini", "grok", "elevenlabs"];
+const BUILTIN_VOICE = ["openai", "gemini", "grok", "elevenlabs"];
 export const voicePlugin = (engine) => ({ live: "openai", eleven_realtime: "elevenlabs" })[engine] || engine;
 export const voiceEnabled = (engine) => {
   if (!engine) return false;
@@ -177,7 +176,7 @@ export const engineName = (p) => {
   if (!voiceEnabled(p.engine)) return "Голосовой плагин выключен";
   const realtime = (S.realtime_plugins || []).find(({ id }) => id === p.engine);
   if (realtime) return realtime.name;
-  return ({ openai: "GPT-Live", live: "GPT-Live", gemini: "Gemini Live", chatgpt: "GPT-Live по подписке", grok: "Grok Voice", elevenlabs: "ElevenLabs", eleven_realtime: "ElevenLabs Live" })[p.engine] || "Голосовой плагин";
+  return ({ openai: "GPT-Live", live: "GPT-Live", gemini: "Gemini Live", grok: "Grok Voice", elevenlabs: "ElevenLabs", eleven_realtime: "ElevenLabs Live" })[p.engine] || "Голосовой плагин";
 };
 
 export function readSidebar(state) {

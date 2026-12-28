@@ -32,7 +32,7 @@ fn rest(failure: &VoiceFailure) -> Duration {
     use FailureKind::*;
     let limited = matches!(failure.kind, QuotaMinute | QuotaDaily | QuotaUnknown | ChatGptVoiceLimit | BillingRequired);
     let told = failure.retry_after_s.or_else(|| {
-        failure.reset_at.map(|at| (at - crate::chatgpt_accounts::now()).max(0) as u64)
+        failure.reset_at.map(|at| (at - jiff::Timestamp::now().as_second()).max(0) as u64)
     });
     match told {
         Some(secs) => Duration::from_secs(secs).clamp(MINUTE, 60 * MINUTE),
@@ -44,7 +44,7 @@ fn rest(failure: &VoiceFailure) -> Duration {
 fn setup(s: &Settings, p: &Profile) -> u64 {
     let mut h = DefaultHasher::new();
     serde_json::to_string(p).unwrap_or_default().hash(&mut h);
-    (&s.openai_key, &s.gemini_key, &s.gemini_keys, &s.grok_key, &s.elevenlabs_key, &s.chatgpt_active).hash(&mut h);
+    (&s.openai_key, &s.gemini_key, &s.gemini_keys, &s.grok_key, &s.elevenlabs_key).hash(&mut h);
     h.finish()
 }
 
@@ -168,7 +168,7 @@ mod tests {
             assert_eq!(at(secs), None, "{raw}");
         }
         let mut daily = fail("HTTP 429");
-        daily.reset_at = Some(crate::chatgpt_accounts::now() + 1800);
+        daily.reset_at = Some(jiff::Timestamp::now().as_second() + 1800);
         assert!(rest(&daily).as_secs().abs_diff(1800) <= 2);
     }
 
