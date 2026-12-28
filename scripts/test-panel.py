@@ -1271,8 +1271,6 @@ def check(browser, width):
                 visit("/security#updates")
         if tab == "security#backup":
             page.get_by_role("heading", name="Резервная копия").wait_for()
-            page.locator('main a[href="/security#reset"]').last.click()
-            page.get_by_role("heading", name="Подготовка к продаже").wait_for()
         layout()
     fixture.music.update(track=None, playing=False, paused=False)
     visit("/")

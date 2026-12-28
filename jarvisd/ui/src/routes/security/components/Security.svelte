@@ -7,7 +7,6 @@
   import { S, reload } from "#state/panelState.js";
   import { wizOpen } from "#state/wizard.js";
   import Backup from "./Backup/Backup.svelte";
-  import SalePrep from "./SalePrep/SalePrep.svelte";
   import Updates from "./Updates/Updates.svelte";
 
   let currentPassword = $state("");
@@ -96,14 +95,7 @@
 <section class="sec">
   <div class="sec-b">
     <Backup />
-    <a class="btn ghost" href="/security#reset">Сброс и подготовка к продаже</a>
   </div>
-</section>
-
-{:else if current?.[2] === "/security#reset"}
-<section class="sec">
-  <div class="sec-h"><h2>Подготовка к продаже</h2><p>Другой аккаунт Алисы или передача колонки новому владельцу.</p></div>
-  <div class="sec-b"><SalePrep /></div>
 </section>
 
 {:else}
