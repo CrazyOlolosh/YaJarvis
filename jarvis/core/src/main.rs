@@ -18,7 +18,6 @@ mod sounds;
 mod speech_parts;
 mod speakervol;
 mod cmdspot;
-mod counter;
 mod delayed;
 mod dmix;
 mod memory;
@@ -89,9 +88,12 @@ mod wifi_ap;
 use serde_json::{Value, json};
 use std::{path::PathBuf, sync::Arc};
 
-pub const DEFAULT_REPO: &str = match option_env!("JARVIS_REPO") {
+/// Репозиторий автора: отсюда берутся официальные плагины и их каталог.
+pub const DEFAULT_REPO: &str = "newfpv/YaJarvis";
+/// Репозиторий, из релизов которого обновляется ядро.
+pub const UPDATE_REPO: &str = match option_env!("JARVIS_REPO") {
     Some(r) => r,
-    None => "newfpv/YaJarvis",
+    None => "CrazyOlolosh/YaJarvis",
 };
 
 pub fn version() -> &'static str {
@@ -1243,7 +1245,6 @@ async fn run(f: Flags, store: settings::Store) {
             }
         });
     }
-    tokio::spawn(counter::run(store.clone(), f.data.clone()));
     if let Err(e) = web::serve(app, &f.listen, f.listen_explicit).await {
         log::info!("веб-настройки: {e}");
         host.stop_all().await;

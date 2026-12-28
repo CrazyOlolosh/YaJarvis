@@ -16,10 +16,6 @@ pub async fn get(State(app): State<App>) -> Response {
 pub struct Settings {
     repo: Option<String>,
     check: Option<bool>,
-    auto: Option<bool>,
-    auto_official: Option<bool>,
-    auto_community: Option<bool>,
-    stats: Option<bool>,
 }
 
 pub async fn put(State(app): State<App>, Json(input): Json<Settings>) -> Response {
@@ -33,25 +29,6 @@ pub async fn put(State(app): State<App>, Json(input): Json<Settings>) -> Respons
         }
         if let Some(check) = input.check {
             settings.update_check = check;
-        }
-        // Старая настройка «автообновление» не трогает выбор для плагинов, если он уже сделан отдельно.
-        if let Some(auto) = input.auto {
-            if input.auto_official.is_none() && settings.update_auto_official.is_none() {
-                settings.update_auto_official = Some(settings.update_auto);
-            }
-            if input.auto_community.is_none() && settings.update_auto_community.is_none() {
-                settings.update_auto_community = Some(settings.update_auto);
-            }
-            settings.update_auto = auto;
-        }
-        if let Some(on) = input.auto_official {
-            settings.update_auto_official = Some(on);
-        }
-        if let Some(on) = input.auto_community {
-            settings.update_auto_community = Some(on);
-        }
-        if let Some(stats) = input.stats {
-            settings.no_stats = !stats;
         }
         Ok(())
     }) {
@@ -124,21 +101,10 @@ pub fn automatic(app: App) {
     tokio::spawn(async move {
         use std::time::Duration;
         tokio::time::sleep(Duration::from_secs(120)).await;
-        let mut plugins_checked = None;
         loop {
-            let (enabled, core, plugins, now) = app
-                .store
-                .with(|s| (s.update_check, s.update_auto, s.auto_official_plugins() || s.auto_community_plugins(), s.now()));
-            if enabled {
-                if app.updater.check_due() {
-                    let _ = app.updater.check().await;
-                }
-                if (core || plugins) && (3..6).contains(&now.hour()) && super::plugins::idle(&app) {
-                    let installing_core = core && app.updater.available() && app.updater.install_build(None).await.is_ok();
-                    if !installing_core && plugins && plugins_checked != Some(now.date()) && super::plugins::automatic(&app).await {
-                        plugins_checked = Some(now.date());
-                    }
-                }
+            // Только проверка: ставится обновление лишь по кнопке в панели.
+            if app.store.with(|s| s.update_check) && app.updater.check_due() {
+                let _ = app.updater.check().await;
             }
             tokio::time::sleep(Duration::from_secs(20 * 60)).await;
         }

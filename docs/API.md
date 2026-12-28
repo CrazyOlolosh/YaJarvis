@@ -106,7 +106,7 @@ curl -H 'Authorization: Bearer ТОКЕН' -H 'Content-Type: application/json' \
 | `GET /api/update` | Текущая и доступная версии |
 | `POST /api/update/check` | Проверить сейчас |
 | `POST /api/update/install` | Установить найденное обновление |
-| `PUT /api/update` | `auto`, `auto_official`, `auto_community`, `check` |
+| `PUT /api/update` | `repo`, `check` |
 
 Во время разговора или музыки обновление не ставится, придёт `400`. После установки ядро перезапускается, соединение на несколько секунд пропадает. Дождитесь новой версии в `/healthz`.
 

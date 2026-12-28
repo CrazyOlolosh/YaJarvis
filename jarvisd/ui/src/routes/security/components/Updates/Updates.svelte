@@ -11,11 +11,6 @@
   let loadError = $state("");
   let pending = $state("");
 
-  const AUTO = [
-    ["auto", "Ядро Джарвиса", "Новая версия ставится сама, Джарвис перезапускается за 20 секунд"],
-    ["auto_official", "Официальные плагины", "Погода, музыка, умный дом и другие плагины YaJarvis"],
-    ["auto_community", "Плагины сообщества", "Плагины других авторов — из их репозиториев на GitHub"],
-  ];
   let releasesUrl = $derived(
     update?.repo ? `https://github.com/${update.repo}/releases` : "https://github.com/newfpv/YaJarvis/releases"
   );
@@ -70,17 +65,8 @@
     });
   }
 
-  function setAuto(key, title, on) {
-    // Без проверки нечего ставить: включая автообновление, включаем и проверку.
-    savePreferences(on ? { [key]: on, check: true } : { [key]: on }, `${title}: ${on ? "обновляются сами" : "вручную"}`);
-  }
-
   function setCheck(on) {
     savePreferences({ check: on }, on ? "Буду сообщать о новых версиях" : "Проверка обновлений выключена");
-  }
-
-  function setStats(stats) {
-    savePreferences({ stats }, stats ? "Счётчик включён" : "Счётчик выключен");
   }
 
   function checkNow() {
@@ -171,27 +157,13 @@
     </section>
 
     <section class="sec">
-      <div class="sec-h"><h2>Автообновление</h2><p>Проверка расписания и ночная установка с 3 до 6 утра</p></div>
+      <div class="sec-h"><h2>Проверка обновлений</h2><p>Ставится обновление только по кнопке</p></div>
       <div class="sec-b">
         <div class="f">
           <label for="upd-notify">Сообщать о новых версиях</label>
           <SettingSelect id="upd-notify" label="Сообщать о новых версиях" value={!!update.check} disabled={!!pending}
             onchange={setCheck} />
           <small>{update.repo ? "Раз в 6 часов колонка смотрит GitHub и показывает на главной, что вышло." : "Укажите репозиторий обновлений или выберите файл с компьютера."}</small>
-        </div>
-        {#each AUTO as [key, title, hint] (key)}
-          <div class="f">
-            <label for={"upd-" + key}>{title}</label>
-            <SettingSelect id={"upd-" + key} label={title} value={!!update.check && !!update[key]} disabled={!!pending}
-              onchange={(on) => setAuto(key, title, on)} />
-            <small>{hint}</small>
-          </div>
-        {/each}
-        <div class="f">
-          <label for="upd-stats">Счётчик установок</label>
-          <SettingSelect id="upd-stats" label="Счётчик установок" value={update.stats} disabled={!!pending}
-            onchange={setStats} />
-          <small>При первом запуске и обновлении колонка один раз запрашивает пустой файл на GitHub по модели и версии — без IP-адресов, ключей и идентификаторов.</small>
         </div>
       </div>
     </section>

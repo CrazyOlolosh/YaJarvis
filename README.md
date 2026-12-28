@@ -71,20 +71,6 @@ curl -fsSL https://github.com/newfpv/YaJarvis/releases/latest/download/install.s
 <br>
 
 <p align="center">
-  <a id="stats"></a>
-  <img src="https://raw.githubusercontent.com/newfpv/YaJarvis/stats-data/stats.svg" alt="Счётчик установок YaJarvis: колонки по моделям и версиям" width="100%">
-</p>
-
-<details>
-<summary><sub>Как работает счётчик и как его отключить</sub></summary>
-
-<sub>При первом запуске и смене версии колонка один раз запрашивает пустой файл из служебного релиза <a href="https://github.com/newfpv/YaJarvis/releases/tag/stats">stats</a>, передавая только модель Станции и версию YaJarvis — без IP-адресов, ключей и идентификаторов. Отключается в панели в один клик: <strong>Настройки → Обновления → Счётчик установок</strong>.</sub>
-
-</details>
-
-<br>
-
-<p align="center">
   <a href="https://docs.neewfpv.com/yajarvis/">
     <img src="docs/readme/cta.png" alt="Всё остальное — на новой Вики: пошаговый старт, выбор ИИ, VPN, Home Assistant и SDK для плагинов" width="100%">
   </a>

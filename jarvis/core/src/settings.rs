@@ -862,15 +862,6 @@ pub struct Settings {
 
     pub update_repo: String,
     pub update_check: bool,
-    /// Автообновление ядра.
-    pub update_auto: bool,
-    /// Автообновление официальных плагинов и плагинов сообщества; None — как у ядра (старые настройки).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub update_auto_official: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub update_auto_community: Option<bool>,
-    pub no_stats: bool,
-    pub auto_once: i64,
 
     /// Поля модулей и будущих версий: ядро их не трогает, но и не теряет.
     #[serde(flatten)]
@@ -1006,11 +997,6 @@ impl Default for Settings {
             train_limit_mb: 2,
             update_repo: String::new(),
             update_check: true,
-            update_auto: true,
-            update_auto_official: None,
-            update_auto_community: None,
-            no_stats: false,
-            auto_once: 1,
             extra,
         }
     }
@@ -1031,15 +1017,6 @@ pub fn has_all(v: &Value, keys: &[&str]) -> bool {
 }
 
 impl Settings {
-    /// Ночью ставить новые версии официальных плагинов.
-    pub fn auto_official_plugins(&self) -> bool {
-        self.update_auto_official.unwrap_or(self.update_auto)
-    }
-
-    /// Ночью ставить новые версии плагинов сообщества.
-    pub fn auto_community_plugins(&self) -> bool {
-        self.update_auto_community.unwrap_or(self.update_auto)
-    }
 }
 
 impl Settings {
@@ -1401,14 +1378,7 @@ impl Store {
             return Ok(st);
         };
         let mut s: Settings = serde_json::from_slice(&data).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-        let mut dirty = migrate(&mut s);
-        if s.auto_once < 1 || !contains(&data, b"\"auto_once\"") {
-            // автообновление теперь по умолчанию: один раз включаем и тем, кто ставил раньше
-            s.update_check = true;
-            s.update_auto = true;
-            s.auto_once = 1;
-            dirty = true;
-        }
+        let dirty = migrate(&mut s);
         let hot = Arc::new(Hot::new(&s));
         let st = Store { inner: Arc::new(RwLock::new(s)), path: Arc::new(path), hot };
         if dirty {
@@ -1571,10 +1541,6 @@ impl Store {
         jarvis_station::sync_dir(path.parent().unwrap_or(Path::new(".")))?;
         fs::remove_file(path)
     }
-}
-
-fn contains(hay: &[u8], needle: &[u8]) -> bool {
-    hay.windows(needle.len()).any(|w| w == needle)
 }
 
 /// Переносы старых форматов. true — файл надо переписать.

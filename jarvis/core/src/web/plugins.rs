@@ -1,7 +1,7 @@
 //! Плагины в панели: список, каталог, установка, включение, настройки и удаление.
 
 use super::{App, bad, ok, reply};
-use crate::plugins::{Manifest, PLUGIN_API, arch, catalog::{TOPIC, valid_repo}, categories_json, install::{INSTALL_DEFERRED, InstallRequest, Installation, boot_id, free_mb}, newer};
+use crate::plugins::{Manifest, PLUGIN_API, arch, catalog::TOPIC, categories_json, install::{InstallRequest, Installation, boot_id, free_mb}};
 use axum::{
     Json,
     body::Bytes,
@@ -76,7 +76,7 @@ pub async fn upload(State(app): State<App>, body: Bytes) -> Response {
 
 fn installed(app: App, result: Installation, operation: MutexGuard<'static, ()>) -> Response {
     if result.reboot_from.is_some() {
-        schedule_reboot(app, vec![result.manifest.id.clone()], operation, false);
+        schedule_reboot(app, vec![result.manifest.id.clone()], operation);
     }
     reply(StatusCode::OK, json!({"ok": true, "plugin": result.manifest, "changed": result.changed, "reboot_from": result.reboot_from}))
 }
@@ -86,9 +86,9 @@ pub async fn update_all(State(app): State<App>, Json(mut requests): Json<Vec<Ins
     if requests.len() > 64 {
         return bad("Слишком много плагинов в одном обновлении");
     }
-    let batch = install_batch(&app, &mut requests, false).await;
+    let batch = install_batch(&app, &mut requests).await;
     if !batch.reboot_ids.is_empty() {
-        schedule_reboot(app, batch.reboot_ids, operation, false);
+        schedule_reboot(app, batch.reboot_ids, operation);
     }
     reply(StatusCode::OK, json!({"ok": true, "updated": batch.updated, "errors": batch.errors, "reboot_from": batch.reboot_from}))
 }
@@ -99,25 +99,13 @@ struct Batch {
     errors: Vec<Value>,
     reboot_from: Option<String>,
     reboot_ids: Vec<String>,
-    deferred: bool,
 }
 
-pub(super) fn idle(app: &App) -> bool {
-    !app.engine.talking() && !app.engine.music.playing()
-}
-
-async fn install_batch(app: &App, requests: &mut [InstallRequest], automatic: bool) -> Batch {
-    let can_apply = || !automatic || (idle(app) && app.store.with(|s| {
-        s.update_check && (s.auto_official_plugins() || s.auto_community_plugins()) && (3..6).contains(&s.now().hour())
-    }));
+async fn install_batch(app: &App, requests: &mut [InstallRequest]) -> Batch {
     let mut batch = Batch::default();
     for request in requests {
-        if !can_apply() {
-            batch.deferred = true;
-            break;
-        }
         request.update = true;
-        match app.plugins.install_repo(request, can_apply).await {
+        match app.plugins.install_repo(request, || true).await {
             Ok(result) if result.changed => {
                 if let Some(boot_id) = result.reboot_from {
                     batch.reboot_from = Some(boot_id);
@@ -126,73 +114,17 @@ async fn install_batch(app: &App, requests: &mut [InstallRequest], automatic: bo
                 batch.updated.push(result.manifest);
             }
             Ok(_) => {},
-            Err(error) if error == INSTALL_DEFERRED => {
-                batch.deferred = true;
-                break;
-            }
             Err(error) => batch.errors.push(json!({"id": request.id, "error": error})),
         }
     }
     batch
 }
 
-/// Какие плагины обновить ночью: официальные и плагины сообщества — каждые по своей галочке.
-fn automatic_requests(installed: &[Value], catalog: &[Value], official: bool, community: bool) -> Vec<InstallRequest> {
-    installed.iter().filter_map(|plugin| {
-        let id = plugin["id"].as_str()?;
-        let is_official = plugin["official"] == true;
-        if (is_official && !official) || (!is_official && !community) {
-            return None;
-        }
-        let repo = if is_official {
-            crate::DEFAULT_REPO
-        } else {
-            plugin["source"].as_str()?
-        };
-        if !valid_repo(repo) || !matches!(plugin["kind"].as_str(), Some("lua" | "rust")) {
-            return None;
-        }
-        let expected_version = if is_official {
-            let available = catalog.iter().find(|item| item["id"] == id)?["version"].as_str()?;
-            if !newer(available, plugin["version"].as_str().unwrap_or("")) {
-                return None;
-            }
-            available.to_owned()
-        } else {
-            String::new()
-        };
-        Some(InstallRequest { id: id.into(), repo: repo.into(), expected_version, update: true })
-    }).collect()
-}
-
-pub(super) async fn automatic(app: &App) -> bool {
-    let Ok(operation) = PACKAGE_CHANGE.try_lock() else { return false; };
-    let (official, community) = app.store.with(|s| (s.auto_official_plugins(), s.auto_community_plugins()));
-    let installed = app.plugins.list();
-    let (catalog, error) = if official && installed.iter().any(|p| p["official"] == true) {
-        app.plugins.official_catalog(false).await
-    } else {
-        (Vec::new(), String::new())
-    };
-    let mut requests = automatic_requests(&installed, &catalog, official, community);
-    let batch = install_batch(app, &mut requests, true).await;
-    for failure in &batch.errors {
-        log::warn!("плагины: автообновление {}: {}", failure["id"], failure["error"]);
-    }
-    if !batch.reboot_ids.is_empty() {
-        schedule_reboot(app.clone(), batch.reboot_ids, operation, true);
-    }
-    !batch.deferred && error.is_empty()
-}
-
-fn schedule_reboot(app: App, plugins: Vec<String>, operation: MutexGuard<'static, ()>, automatic: bool) {
+fn schedule_reboot(app: App, plugins: Vec<String>, operation: MutexGuard<'static, ()>) {
     tokio::spawn(async move {
         let _operation = operation;
         // Дать панели получить ответ до отключения сети.
         tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-        while automatic && !idle(&app) {
-            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-        }
         log::info!("плагины: перезагрузка после обновления {}", plugins.join(", "));
         match tokio::process::Command::new("/sbin/reboot").status().await {
             Ok(status) if status.success() => {
@@ -314,60 +246,4 @@ pub async fn onboarded(State(app): State<App>, Query(q): Query<HashMap<String, S
         Ok::<(), std::io::Error>(())
     });
     ok()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn nightly_updates_select_only_installed_plugins_with_tracked_packages() {
-        let repo = crate::DEFAULT_REPO;
-        let installed = [
-            json!({"id":"chatgpt","official":true,"source":repo,"kind":"rust","version":"0.2.4"}),
-            json!({"id":"gemini","official":true,"source":repo,"kind":"rust","version":"1.1.0"}),
-            json!({"id":"weather","official":true,"source":repo,"kind":"lua","version":"1.0.0"}),
-            json!({"id":"installed-file","source":"file","kind":"lua","version":"1.0.0"}),
-            json!({"id":"tracked","source":"author/extension","kind":"lua","version":"1.0.0"}),
-        ];
-        let catalog = [
-            json!({"id":"chatgpt","version":"0.2.5"}),
-            json!({"id":"gemini","version":"1.0.0"}),
-            json!({"id":"weather","version":"1.0.0"}),
-            json!({"id":"new-plugin","version":"1.0.0"}),
-        ];
-        let requests = automatic_requests(&installed, &catalog, true, true);
-        let updates: Vec<_> = requests.iter().map(|request| (request.id.as_str(), request.expected_version.as_str())).collect();
-        assert_eq!(updates, [("chatgpt", "0.2.5"), ("tracked", "")]);
-        // каждая галочка — только свои плагины
-        let only = |official, community| automatic_requests(&installed, &catalog, official, community)
-            .into_iter().map(|r| r.id).collect::<Vec<_>>();
-        assert_eq!(only(true, false), ["chatgpt"]);
-        assert_eq!(only(false, true), ["tracked"]);
-        assert!(only(false, false).is_empty());
-    }
-
-    #[test]
-    fn official_plugins_with_legacy_source_use_default_repo_for_auto_updates() {
-        let installed = [
-            json!({"id":"yandexhome","official":true,"source":"newfpv/YaJavis","kind":"rust","version":"0.2.2"}),
-            json!({"id":"weather","official":true,"source":"newfpv/YaJarvisTest","kind":"lua","version":"1.0.0"}),
-        ];
-        let catalog = [
-            json!({"id":"yandexhome","version":"0.2.3"}),
-            json!({"id":"weather","version":"1.0.1"}),
-        ];
-        let requests = automatic_requests(&installed, &catalog, true, true);
-        let mapped: Vec<_> = requests
-            .iter()
-            .map(|r| (r.id.as_str(), r.repo.as_str(), r.expected_version.as_str()))
-            .collect();
-        assert_eq!(
-            mapped,
-            [
-                ("yandexhome", crate::DEFAULT_REPO, "0.2.3"),
-                ("weather", crate::DEFAULT_REPO, "1.0.1"),
-            ]
-        );
-    }
 }
