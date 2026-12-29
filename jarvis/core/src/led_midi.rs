@@ -1215,8 +1215,8 @@ struct Drive {
 }
 
 /// Левому контроллеру (3-0037) при равном токе не хватает яркости: в темноте половина часов гаснет.
-// shortcut: прибавка подобрана на глаз на одном Миди (5 → 10), вынести в настройку, если на другом не подойдёт.
-const LEFT_BOOST: u8 = 5;
+// shortcut: прибавка подобрана на глаз на одном Миди (5 → 25, 30 → 50), вынести в настройку, если на другом не подойдёт.
+const LEFT_BOOST: u8 = 20;
 
 /// Токи контроллеров [левый, правый] для яркости `v`; выключенный дисплей не подсвечиваем.
 fn drive_pair(v: u8) -> [u8; 2] {
@@ -1577,14 +1577,14 @@ pub(crate) mod tests {
     #[test]
     fn both_halves_of_the_clock_keep_one_brightness() {
         // Фото из чата: три последние секции ярко, остальные по освещённости комнаты.
-        assert_eq!(drive_level(None, [13, 255], true), Some([18, 13]));
+        assert_eq!(drive_level(None, [13, 255], true), Some([33, 13]));
         // Алиса ставит обоим поровну — левому добавляем; свою пару не трогаем.
-        assert_eq!(drive_level(Some([18, 13]), [5, 5], true), Some([10, 5]));
-        assert_eq!(drive_level(Some([10, 5]), [10, 5], true), None);
-        assert_eq!(drive_level(Some([10, 5]), [0, 0], true), None);
+        assert_eq!(drive_level(Some([33, 13]), [5, 5], true), Some([25, 5]));
+        assert_eq!(drive_level(Some([25, 5]), [25, 5], true), None);
+        assert_eq!(drive_level(Some([25, 5]), [0, 0], true), None);
         // Алиса изменила яркость, вторая запись потерялась: верим той, что изменилась.
-        assert_eq!(drive_level(Some([177, 172]), [177, 170], true), Some([175, 170]));
-        assert_eq!(drive_level(Some([18, 13]), [200, 13], true), Some([205, 200]));
+        assert_eq!(drive_level(Some([192, 172]), [192, 170], true), Some([190, 170]));
+        assert_eq!(drive_level(Some([33, 13]), [200, 13], true), Some([220, 200]));
         // Без Алисы яркостью управляет сам Джарвис, контроллеры на полной.
         assert_eq!(drive_level(Some([13, 13]), [13, 13], false), Some([255, 255]));
         assert_eq!(drive_level(None, [255, 255], false), None);
@@ -1597,19 +1597,19 @@ pub(crate) mod tests {
         fs::write(&b, "255\n").unwrap();
         let t0 = Instant::now();
         d.balance(true, t0);
-        assert_eq!(both(), [18, 13]);
+        assert_eq!(both(), [33, 13]);
         // Каждый кадр файлы не читаем, но через секунду расхождение замечаем.
         fs::write(&b, "90").unwrap();
         d.balance(true, t0 + Duration::from_millis(100));
-        assert_eq!(both(), [18, 90]);
+        assert_eq!(both(), [33, 90]);
         d.balance(true, t0 + Duration::from_millis(1100));
-        assert_eq!(both(), [95, 90]);
+        assert_eq!(both(), [110, 90]);
         // Запись могла не дойти до контроллера, хотя файл её помнит: раз в 10 секунд повторяем.
-        fs::write(&a, "95\n").unwrap();
+        fs::write(&a, "110\n").unwrap();
         d.balance(true, t0 + Duration::from_millis(3000));
-        assert_eq!(fs::read_to_string(&a).unwrap(), "95\n");
+        assert_eq!(fs::read_to_string(&a).unwrap(), "110\n");
         d.balance(true, t0 + Duration::from_millis(11_200));
-        assert_eq!(fs::read_to_string(&a).unwrap(), "95");
+        assert_eq!(fs::read_to_string(&a).unwrap(), "110");
         d.balance(false, t0 + Duration::from_millis(12_300));
         assert_eq!(both(), [255, 255]);
         fs::remove_dir_all(dir).unwrap();
