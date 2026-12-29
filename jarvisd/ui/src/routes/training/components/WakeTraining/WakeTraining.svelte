@@ -179,7 +179,8 @@
 
   function train() {
     if (!complete) return;
-    const trainUrl = "/api/train/wake/train?phrase=" + encodeURIComponent(phrase.trim());
+    // «Эй, Кэс» — частое написание, а сервер не принимает знаки препинания.
+    const trainUrl = "/api/train/wake/train?phrase=" + encodeURIComponent(phrase.replace(/[,.!?]+/g, " ").trim());
     void run("train", async () => {
       audio?.pause();
       await upload("POST", trainUrl, new Blob(samples));
@@ -240,7 +241,7 @@
       <div class="f">
         <label for="wake-phrase">Слово или фраза</label>
         <input id="wake-phrase" type="text" maxlength="48" autocomplete="off" bind:this={phraseInput} bind:value={phrase}
-          readonly={!!busy || samples.length > 0}>
+          readonly={!!busy}>
       </div>
       {#if data.training}
         <div class="f">

@@ -1214,20 +1214,33 @@ struct Drive {
     written: Option<Instant>,
 }
 
-/// Какую яркость поставить обоим контроллерам; None — трогать нечего.
-fn drive_level(seen: Option<[u8; 2]>, now: [u8; 2], alice: bool) -> Option<u8> {
-    if !alice {
-        return (now != [u8::MAX; 2]).then_some(u8::MAX);
-    }
-    if now[0] == now[1] {
+/// Левому контроллеру (3-0037) при равном токе не хватает яркости: в темноте половина часов гаснет.
+// shortcut: прибавка подобрана на глаз на одном Миди (5 → 10), вынести в настройку, если на другом не подойдёт.
+const LEFT_BOOST: u8 = 5;
+
+/// Токи контроллеров [левый, правый] для яркости `v`; выключенный дисплей не подсвечиваем.
+fn drive_pair(v: u8) -> [u8; 2] {
+    [if v == 0 { 0 } else { v.saturating_add(LEFT_BOOST) }, v]
+}
+
+/// Что записать в контроллеры; None — трогать нечего.
+fn drive_level(seen: Option<[u8; 2]>, now: [u8; 2], alice: bool) -> Option<[u8; 2]> {
+    let level = if !alice {
+        u8::MAX
+    } else if now == drive_pair(now[1]) {
         return None;
-    }
-    // Алиса пишет в контроллеры по очереди, и одна запись может потеряться: верна та яркость, что изменилась.
-    match seen.map(|old| [old[0] != now[0], old[1] != now[1]]) {
-        Some([true, false]) => Some(now[0]),
-        Some([false, true]) => Some(now[1]),
-        _ => Some(now[0].min(now[1])),
-    }
+    } else if now[0] == now[1] {
+        now[0]
+    } else {
+        // Алиса пишет в контроллеры по очереди, и одна запись может потеряться: верна та яркость, что изменилась.
+        match seen.map(|old| [old[0] != now[0], old[1] != now[1]]) {
+            Some([true, false]) => now[0],
+            Some([false, true]) => now[1],
+            _ => now[0].min(now[1]),
+        }
+    };
+    let want = drive_pair(level);
+    (want != now).then_some(want)
 }
 
 impl Display {
@@ -1266,7 +1279,7 @@ impl Display {
         })
     }
 
-    /// Держит оба контроллера дисплея на одной яркости: без этого часть цифр бывает заметно ярче.
+    /// Держит половины дисплея ровными на глаз: без этого часть цифр бывает заметно ярче.
     pub fn balance(&mut self, alice: bool, now: Instant) {
         let Some(drive) = &mut self.drive else { return };
         if drive.checked.is_some_and(|at| now.saturating_duration_since(at) < DRIVE_CHECK) {
@@ -1277,7 +1290,7 @@ impl Display {
         let (Some(first), Some(second)) = (read(&drive.paths[0]), read(&drive.paths[1])) else { return };
         let levels = [first, second];
         let level = drive_level(drive.seen, levels, alice);
-        let levels = level.map_or(levels, |v| [v; 2]);
+        let levels = level.unwrap_or(levels);
         drive.seen = Some(levels);
         let repeat = drive.written.is_none_or(|at| now.saturating_duration_since(at) >= DRIVE_REPEAT);
         if level.is_some() || repeat {
@@ -1564,13 +1577,16 @@ pub(crate) mod tests {
     #[test]
     fn both_halves_of_the_clock_keep_one_brightness() {
         // Фото из чата: три последние секции ярко, остальные по освещённости комнаты.
-        assert_eq!(drive_level(None, [13, 255], true), Some(13));
+        assert_eq!(drive_level(None, [13, 255], true), Some([18, 13]));
+        // Алиса ставит обоим поровну — левому добавляем; свою пару не трогаем.
+        assert_eq!(drive_level(Some([18, 13]), [5, 5], true), Some([10, 5]));
+        assert_eq!(drive_level(Some([10, 5]), [10, 5], true), None);
+        assert_eq!(drive_level(Some([10, 5]), [0, 0], true), None);
         // Алиса изменила яркость, вторая запись потерялась: верим той, что изменилась.
-        assert_eq!(drive_level(Some([172, 172]), [170, 172], true), Some(170));
-        assert_eq!(drive_level(Some([13, 13]), [13, 200], true), Some(200));
-        assert_eq!(drive_level(Some([13, 13]), [40, 40], true), None);
+        assert_eq!(drive_level(Some([177, 172]), [177, 170], true), Some([175, 170]));
+        assert_eq!(drive_level(Some([18, 13]), [200, 13], true), Some([205, 200]));
         // Без Алисы яркостью управляет сам Джарвис, контроллеры на полной.
-        assert_eq!(drive_level(Some([13, 13]), [13, 13], false), Some(255));
+        assert_eq!(drive_level(Some([13, 13]), [13, 13], false), Some([255, 255]));
         assert_eq!(drive_level(None, [255, 255], false), None);
 
         let dir = std::env::temp_dir().join(format!("midi-drive-{}", std::process::id()));
@@ -1581,19 +1597,19 @@ pub(crate) mod tests {
         fs::write(&b, "255\n").unwrap();
         let t0 = Instant::now();
         d.balance(true, t0);
-        assert_eq!(both(), [13, 13]);
+        assert_eq!(both(), [18, 13]);
         // Каждый кадр файлы не читаем, но через секунду расхождение замечаем.
         fs::write(&b, "90").unwrap();
         d.balance(true, t0 + Duration::from_millis(100));
-        assert_eq!(both(), [13, 90]);
+        assert_eq!(both(), [18, 90]);
         d.balance(true, t0 + Duration::from_millis(1100));
-        assert_eq!(both(), [90, 90]);
+        assert_eq!(both(), [95, 90]);
         // Запись могла не дойти до контроллера, хотя файл её помнит: раз в 10 секунд повторяем.
-        fs::write(&a, "90\n").unwrap();
+        fs::write(&a, "95\n").unwrap();
         d.balance(true, t0 + Duration::from_millis(3000));
-        assert_eq!(fs::read_to_string(&a).unwrap(), "90\n");
+        assert_eq!(fs::read_to_string(&a).unwrap(), "95\n");
         d.balance(true, t0 + Duration::from_millis(11_200));
-        assert_eq!(fs::read_to_string(&a).unwrap(), "90");
+        assert_eq!(fs::read_to_string(&a).unwrap(), "95");
         d.balance(false, t0 + Duration::from_millis(12_300));
         assert_eq!(both(), [255, 255]);
         fs::remove_dir_all(dir).unwrap();
